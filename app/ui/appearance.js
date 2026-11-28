@@ -88,7 +88,7 @@ export function resizeSidebar(sidebar, side) {
     document.documentElement.style.setProperty(variable, width + 'px'); localStorage.setItem(key, width);
     handle.setAttribute('aria-valuenow', width);
   };
-  handle.setAttribute('aria-valuenow', saved || (side === 'left' ? 232 : 228));
+  handle.setAttribute('aria-valuenow', saved || 232);
   handle.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
     e.preventDefault(); handle.setPointerCapture(e.pointerId);

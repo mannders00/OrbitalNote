@@ -12,6 +12,8 @@ Java and `~/Library/Android/sdk`. Override `JAVA_HOME`, `ANDROID_HOME`, or
 dependencies.
 
 Enable USB debugging on the phone, connect it, and accept the authorization prompt.
+On macOS, double-click **Build for Android.command** in the repository root to
+build, install, and launch the debug app. This updates the app, not your notes.
 From the repository root:
 
 ```sh

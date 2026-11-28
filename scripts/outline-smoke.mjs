@@ -16,7 +16,7 @@ try {
   await api('Save', { id: state.id, path, source, revision: old?.revision || '' });
   await page.goto(base);
   await page.locator(`#tree [data-open="${path}"]`).click();
-  const note = page.locator(`.ui-document[data-path="${path}"]`), editor = note.locator('.ui-source'), outline = note.locator('[data-ui="outline"]');
+  const note = page.locator(`.ui-document[data-path="${path}"]`), editor = note.locator('.ui-source'), outline = page.locator('[data-ui="outline"]');
   await note.waitFor({ state: 'visible' });
   await outline.locator('[data-jump="1"]').waitFor({ state: 'attached' });
   if (!await outline.isVisible()) await page.locator('#context-toggle').click();
@@ -30,9 +30,9 @@ try {
   // the other headings or alter the underlying newline representation.
   await editor.evaluate(el => { el.setSelectionRange(2, 8); el.focus(); });
   await page.keyboard.press('Backspace');
-  await page.waitForFunction(() => document.querySelectorAll('.ui-document [data-ui="outline"] [data-jump]').length === 5 && [...document.querySelectorAll('.ui-document [data-ui="outline"] [data-jump]')].filter(el => el.textContent === 'Untitled heading').length === 3);
+  await page.waitForFunction(() => document.querySelectorAll('#context [data-ui="outline"] [data-jump]').length === 5 && [...document.querySelectorAll('#context [data-ui="outline"] [data-jump]')].filter(el => el.textContent === 'Untitled heading').length === 3);
   await page.keyboard.insertText('Before');
-  await page.waitForFunction(() => document.querySelector('.ui-document [data-ui="outline"] [data-jump="1"]')?.textContent === 'Before');
+  await page.waitForFunction(() => document.querySelector('#context [data-ui="outline"] [data-jump="1"]')?.textContent === 'Before');
   await note.locator('.ui-preview-toggle').click();
   const rendered = await note.locator('.ui-preview [data-source-heading]').evaluateAll(nodes => nodes.map(el => Number(el.dataset.sourceHeading)));
   const normalized = source.replaceAll('\r\n', '\n');

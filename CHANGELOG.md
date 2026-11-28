@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 1.0.0-beta.10 — 2026-11-28
+
+- Add shared Agenda and Calendar undo/redo, recurring completion reversal,
+  and all-day task creation in Calendar reading mode.
+- Refine heading and checkbox alignment, including under native macOS zoom.
+- Reveal raw file metadata while editing it, keep filepaths independent of
+  note titles, and hide the file-header divider in heading focus.
+- Update mobile navigation, planner controls, and the merged macOS title bar.
+
 ## 1.0.0-beta.9 — 2026-11-16
 
 - Restore desktop source list/checklist fold chevrons on mouse hover. Limit

@@ -16,10 +16,10 @@ test('drawer examples in source blocks and unterminated drawers do not hide note
   expect(metadataRanges(source)).toEqual([]);
 });
 
-test('custom and file drawers, single history lines, and CRLF retain precise offsets', () => {
+test('file properties stay visible while custom drawers and history retain precise CRLF offsets', () => {
   const source = ':PROPERTIES:\r\n:OWNER: me\r\n:END:\r\n* Task\r\n:CUSTOM:\r\nopaque value\r\n:END:\r\nCLOCK: [2026-10-03 Sat 10:04]\r\nBody';
   const ranges = metadataRanges(source);
-  expect(ranges.map(r => [r.label, r.headingStart])).toEqual([['PROPERTIES', -1], ['CUSTOM', source.indexOf('* Task')], ['CLOCK HISTORY', source.indexOf('* Task')]]);
-  expect(source.slice(ranges[0].from, ranges[0].to)).toBe(':PROPERTIES:\r\n:OWNER: me\r\n:END:');
-  expect(source.slice(ranges[2].from, ranges[2].to)).toBe('CLOCK: [2026-10-03 Sat 10:04]');
+  expect(ranges.map(r => [r.label, r.headingStart])).toEqual([['CUSTOM', source.indexOf('* Task')], ['CLOCK HISTORY', source.indexOf('* Task')]]);
+  expect(source.slice(ranges[0].from, ranges[0].to)).toBe(':CUSTOM:\r\nopaque value\r\n:END:');
+  expect(source.slice(ranges[1].from, ranges[1].to)).toBe('CLOCK: [2026-10-03 Sat 10:04]');
 });

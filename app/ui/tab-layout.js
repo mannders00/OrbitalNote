@@ -282,7 +282,6 @@ export class TabLayout {
     }
     for (const strip of this.root.querySelectorAll('.tab-strip')) {
       const active = strip.querySelector('.tab.active'), bounds = strip.getBoundingClientRect();
-      strip.style.setProperty('--traffic-inset', document.documentElement.dataset.mergedTitlebar === 'true' && bounds.top < 5 ? `${Math.max(5, 82 - bounds.left)}px` : '5px');
       let start = 0, end = 0;
       if (active && bounds.width) {
         const tab = active.getBoundingClientRect(), viewport = strip.querySelector('.tab-items').getBoundingClientRect();
@@ -305,7 +304,10 @@ export class TabLayout {
     const visit = (node, x, y, width, height) => {
       if (!node.children) {
         const group = this.root.querySelector(`[data-group="${node.id}"]`);
-        if (group) place(group, x, y, width, height);
+        if (group) {
+          group.toggleAttribute('data-top-row', y === 0);
+          place(group, x, y, width, height);
+        }
         const stripHeight = group ? parseFloat(getComputedStyle(group.querySelector('.tab-strip')).height) || 36 : 36;
         for (const id of node.tabs) { const surface = this.surfaces.get(id); if (surface) { const moved = place(surface, x, y + stripHeight, width, height - stripHeight); if (moved && !surface.hidden) surface.querySelector('[data-ui="source"]')?.refresh?.(); } }
         return;

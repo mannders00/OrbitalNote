@@ -95,14 +95,21 @@ func EditHeading(source string, line int, operation, value string) (string, erro
 			}
 		}
 		return out, nil
-	case "todo", "complete":
-		ast := config().Parse(strings.NewReader(source), "")
-		states := []string{}
-		for _, v := range strings.Fields(strings.ReplaceAll(ast.Get("TODO"), "|", " ")) {
-			states = append(states, strings.SplitN(v, "(", 2)[0])
-		}
+	case "todo", "complete", "set-state":
+		states := d.Workflow
 		next := ""
-		if operation == "complete" {
+		if operation == "set-state" {
+			for _, state := range states {
+				if state == value {
+					next = value
+					break
+				}
+			}
+			if next != value {
+				return "", errors.New("unknown task state: " + value)
+			}
+		} else if operation == "complete" {
+			ast := config().Parse(strings.NewReader(source), "")
 			sequence := strings.SplitN(ast.Get("TODO"), "|", 2)
 			part := sequence[0]
 			if !h.Done {

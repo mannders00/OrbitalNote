@@ -30,6 +30,10 @@
       <button id="sidebar-close" class="icon-button" data-icon="panel-left" title="Hide left sidebar" aria-label="Hide left sidebar" aria-controls="sidebar"></button>
     </header>
     <div id="tree" class="tree"></div>
+    <nav id="folder-tools" hidden aria-label="Workspace tools">
+      <a href="/history" target="_blank" rel="noopener">History</a>
+      <a href="/access" target="_blank" rel="noopener">Share workspace…</a>
+    </nav>
     <button class="workspace-switch" id="open-workspace" title="Open workspace folder">
       <span data-icon="folder"></span><strong id="workspace-name">Open workspace</strong><span data-icon="chevrons"></span>
     </button>
@@ -52,10 +56,11 @@
       <div class="document-body">
       <div class="document-main">
       <div class="document-toolbar">
-        <div class="document-title"><div class="document-navigation" role="group" aria-label="Note navigation"><button id="note-back" class="icon-button" data-icon="left" title="Back" aria-label="Back" disabled></button><button id="note-forward" class="icon-button" data-icon="right" title="Forward" aria-label="Forward" disabled></button></div><h1 id="document-name"></h1></div>
+        <div class="document-title"><div class="document-navigation" role="group" aria-label="Note navigation"><button id="note-back" class="icon-button" data-icon="left" title="Back" aria-label="Back" disabled></button><button id="note-forward" class="icon-button" data-icon="right" title="Forward" aria-label="Forward" disabled></button></div><h1 id="document-name"><button id="edit-file-title" type="button" title="Edit note title"></button></h1></div>
         <div id="note-clock" class="clock-status" hidden></div>
         <div class="actions">
           <button id="insert-content" class="icon-button" data-icon="plus" title="Insert and format" aria-label="Insert and format" aria-haspopup="menu"></button>
+          <button id="note-properties" class="icon-button" data-icon="sliders" title="File properties" aria-label="File properties"></button>
           <button id="preview-toggle" class="icon-button" data-icon="book" title="Read preview" aria-label="Read preview" aria-pressed="false"></button>
           <button id="file-actions" class="icon-button" data-icon="kebab" title="File actions" aria-label="File actions" aria-haspopup="menu"></button>
         </div>
@@ -66,12 +71,11 @@
           <article id="preview" class="prose"></article>
         </div>
       </div>
-        <button id="context-scrim" class="context-scrim" aria-label="Close right sidebar" tabindex="-1" hidden></button>
         <aside id="context" aria-label="Outline and backlinks">
-          <header class="context-header"><span data-icon="outline"></span><span class="panel-title">Outline</span><button id="outline-toggle-all" type="button">Collapse all</button><button id="context-close" class="icon-button" data-icon="panel-right" title="Hide right sidebar" aria-label="Hide right sidebar" aria-controls="context"></button></header>
-          <div id="outline"></div>
+          <header class="sidebar-header context-header"><span data-icon="outline"></span><span class="panel-title">Outline</span><button id="outline-toggle-all" type="button">Collapse all</button><button id="context-close" class="icon-button" data-icon="panel-right" title="Hide right sidebar" aria-label="Hide right sidebar" aria-controls="context"></button></header>
+          <div class="context-content"><div id="outline"></div>
           <div class="section-label"><span data-icon="sliders"></span>File metadata</div><div id="properties"></div>
-          <div class="section-label">Local graph</div><div id="local-graph" aria-label="Linked notes"></div>
+          <div class="section-label">Local graph</div><div id="local-graph" aria-label="Linked notes"></div></div>
         </aside>
       </div>
       <footer class="statusbar"><button id="save" class="save-status" title="Save now (⌘ / Ctrl S)"><span id="save-state">Saved</span></button><span id="vi-state" hidden aria-live="polite"></span><span id="cursor">Ln 1, Col 1</span><span class="status-detail">Org</span><span class="status-detail">UTF-8</span></footer>
@@ -80,7 +84,7 @@
       <div class="page-heading"><div><h1>Agenda <small id="agenda-count"></small></h1><p id="today-label"></p></div><div class="actions agenda-actions"><button id="agenda-minimal" class="icon-button" data-icon="book" aria-label="Enter minimal view" title="Enter minimal view" aria-pressed="false"></button><button id="capture" class="primary"><span data-icon="plus"></span>New task</button></div></div>
       <div class="filterbar agenda-filterbar">
         <div class="calendar-nav" role="group" aria-label="Agenda day"><button id="agenda-prev" class="icon-button" data-icon="left" title="Previous day" aria-label="Previous day"></button><button id="agenda-today">Today</button><button id="agenda-next" class="icon-button" data-icon="right" title="Next day" aria-label="Next day"></button></div>
-        <div class="segmented" id="agenda-filters" role="group" aria-label="Agenda range"><button data-filter="today">Today</button><button data-filter="upcoming">Upcoming</button><button data-filter="overdue">Overdue</button><button data-filter="all">All tasks</button></div>
+        <div class="segmented" id="agenda-filters" role="group" aria-label="Agenda range"><button data-filter="today">Day</button><button data-filter="upcoming">Upcoming</button><button data-filter="overdue">Overdue</button><button data-filter="all">All tasks</button></div>
         <div class="agenda-query-controls"><div id="agenda-query-builder"></div>
         <div class="agenda-query-input"><span class="agenda-search-icon" data-icon="search" aria-hidden="true"></span><input id="agenda-query" type="search" aria-label="Filter agenda" placeholder="Search"></div>
         </div><select id="kind-filter" aria-label="Filter entry type" hidden><option value="">All types</option><option value="scheduled">Scheduled</option><option value="deadline">Deadlines</option><option value="todo">Undated TODOs</option></select>
@@ -88,9 +92,8 @@
       <div id="agenda-list"></div>
     </section>
     <section id="calendar" class="page" hidden>
-      <div class="page-heading"><div><h1 id="calendar-title" aria-live="polite"></h1></div><button id="calendar-capture" class="primary"><span data-icon="plus"></span>New task</button></div>
+      <div class="page-heading"><div><h1 id="calendar-title" aria-live="polite"></h1></div><div class="actions"><button id="calendar-reading" class="icon-button" data-icon="book" aria-label="Enter calendar reading mode" title="Enter calendar reading mode" aria-pressed="false"></button><button id="calendar-capture" class="primary"><span data-icon="plus"></span>New task</button></div></div>
       <div class="filterbar calendar-toolbar"><div class="calendar-nav" role="group" aria-label="Calendar dates"><button id="calendar-prev" class="icon-button" data-icon="left" title="Previous period" aria-label="Previous period"></button><button id="calendar-today">Today</button><button id="calendar-next" class="icon-button" data-icon="right" title="Next period" aria-label="Next period"></button></div><div class="segmented" id="calendar-modes" role="group" aria-label="Calendar view"><button data-calendar="day">Day</button><button data-calendar="week">Week</button><button data-calendar="month">Month</button><button data-calendar="year">Year</button></div><div id="calendar-query-builder"></div></div>
-      <div id="calendar-clock" class="clock-status" hidden></div>
       <div id="calendar-grid" tabindex="0" role="region" aria-labelledby="calendar-title"></div>
       <p class="calendar-scroll-hint" hidden></p>
     </section>
@@ -103,7 +106,7 @@
       <div class="page-heading"><h1>Settings</h1></div>
       <div class="setting"><div><strong>Theme</strong><p id="theme-description"></p></div><select id="theme" aria-label="Theme"></select></div>
       <div class="setting"><div><strong>Appearance</strong><p>Each theme includes matching light and dark palettes.</p></div><select id="theme-mode" aria-label="Appearance"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
-      <div class="setting" id="titlebar-setting" hidden><label for="merged-titlebar"><strong>Merge tabs with title bar</strong><p>Use the tab bar to drag the macOS window. Disable for a separate title bar.</p></label><input id="merged-titlebar" type="checkbox" role="switch" checked></div>
+      <div class="setting" id="titlebar-setting" hidden><label for="merged-titlebar"><strong>Merge tabs with title bar</strong><p>Hide the macOS window buttons. Drag empty tab space to move the window, or double-click it for your macOS title bar action.</p></label><input id="merged-titlebar" type="checkbox" role="switch" checked></div>
       <div class="setting"><label for="initial-fold-state"><strong>Open files</strong><p>Choose how files appear in new tabs, including tabs restored at startup.</p></label><select id="initial-fold-state"><option value="expanded">Fully expanded</option><option value="folded">Fully folded</option></select></div>
       <div class="setting"><label for="line-numbers"><strong>Line numbers</strong></label><select id="line-numbers"><option value="off">Off</option><option value="absolute">Absolute</option><option value="relative">Relative</option></select></div>
       <div class="setting"><label for="monospace-mode"><strong>Monospace text</strong><p>Use a uniform monospace text size, including headings.</p></label><input id="monospace-mode" type="checkbox" role="switch"></div>

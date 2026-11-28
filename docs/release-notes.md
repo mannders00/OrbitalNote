@@ -1,8 +1,23 @@
-# OrbitalNote 1.0.0-beta.9
+# OrbitalNote 1.0.0-beta.10
 
-The ninth beta toward OrbitalNote 1.0. This is a prerelease, not the final 1.0.
+The tenth beta toward OrbitalNote 1.0. This is a prerelease, not the final 1.0.
 
 ## New in this beta
+
+- Undo and redo saved task changes across Agenda and Calendar, including task
+  completion, edits, clock changes, and rescheduling. Reopen a just-completed
+  recurring occurrence without advancing the schedule again.
+- Create tasks in Calendar reading mode from the all-day row. Agenda now uses
+  the same TODO/DONE badges as note headings.
+- Show file properties and keywords together. Moving the editor cursor into
+  the file header reveals its Org source. Explicit titles no longer replace
+  the toolbar filepath. Heading focus hides the file-header divider.
+- Fix heading alignment under macOS page zoom and render checkboxes in place
+  of unordered list markers.
+- Keep the desktop ribbon at narrow window widths, use footer navigation on
+  phone layouts, and reclaim space in the merged macOS title bar.
+
+## Included from beta.9
 
 - Restore hover-to-reveal list and checklist fold chevrons in the desktop source
   editor. Cursor-based reveal is limited to touch devices; reading view retains

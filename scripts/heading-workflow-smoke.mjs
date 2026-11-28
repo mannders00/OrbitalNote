@@ -127,7 +127,7 @@ try {
   await page.locator('#calendar-time-format').selectOption('24');
   assert.ok((await page.locator('.ui-note-clock').first().textContent()).includes('13:15'));
   await page.locator('#ribbon [data-view="calendar"]').click();
-  assert.ok((await page.locator('#calendar-clock').textContent()).includes('13:15'));
+  assert.equal(await page.locator('#calendar > .clock-status').count(),0);
   assert.equal(await page.locator('.calendar-event').first().evaluate(el => getComputedStyle(el).userSelect), 'none');
   console.log('PASS previously unopened planner file, 12/24-hour running clocks, nonselectable calendar events');
   assert.deepEqual(errors, []);

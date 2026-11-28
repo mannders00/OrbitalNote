@@ -13,9 +13,9 @@ try {
   await page.clock.setFixedTime(new Date(2026,9,1,13,15));
   await page.goto(base);await page.locator('#tree [data-open="live-ui.org"]').click();
   const doc=page.locator('.ui-document[data-path="live-ui.org"]'),editor=doc.locator('[data-ui="source"]');await doc.waitFor({state:'visible'});
-  if(!await doc.locator('.ui-context').isVisible())await page.locator('#context-toggle').click();
+  if(!await page.locator('.ui-context').isVisible())await page.locator('#context-toggle').click();
   await editor.evaluate(el=>{el.focus();el.setSelectionRange(0,0);el.foldHeading('fold-all');});
-  await doc.locator('[data-jump="3"]').click();
+  await page.locator('[data-jump="3"]').click();
   await doc.locator('.org-jump-highlight').waitFor();
   assert.equal(await editor.evaluate(el=>el.value.slice(0,el.selectionStart).split('\n').length),3);
   assert.equal(await doc.locator('.editor-heading-fold[aria-label="Collapse heading: TODO Live task"]').count(),1);
@@ -33,7 +33,7 @@ try {
   // Retain references across an autosave/refresh, including unchanged calendar geometry.
   await page.locator('#ribbon [data-view="agenda"]').click();await page.locator('[data-filter="all"]').click();
   await page.locator('.agenda-entry').filter({hasText:'Live task'}).evaluate(el=>window.agendaNode=el);
-  await doc.locator('[data-jump="3"]').evaluate(el=>window.outlineNode=el);
+  await page.locator('[data-jump="3"]').evaluate(el=>window.outlineNode=el);
   await page.locator('#ribbon [data-view="calendar"]').click();await page.locator('[data-calendar="day"]').click();
   assert.match(await page.locator('.time-labels').innerText(),/1:00 PM/);
   const block=page.locator('.time-block').filter({hasText:'Live task'});
@@ -68,8 +68,8 @@ try {
   if (await preview.isVisible()) await doc.locator('[data-ui="preview-toggle"]').click();
   const nested = '* Parent\n** Repeated\n*** Leaf\n** Repeated\n* Other\n* TODO Undated task\n';
   await editor.evaluate((el,text)=>el.replaceText(text,0,el.value.length),nested);
-  await doc.locator('[data-ui="outline"] button').filter({hasText:'Undated task'}).waitFor();
-  const folds = doc.locator('[data-ui="outline"]');
+  await page.locator('[data-ui="outline"] button').filter({hasText:'Undated task'}).waitFor();
+  const folds = page.locator('[data-ui="outline"]');
   await folds.evaluate(el=>{el.querySelector('[data-heading="1"]').open=false;el.querySelector('[data-heading="2"]').open=false;window.outlineKeys=[...el.querySelectorAll('details')].map(d=>d.dataset.key);});
   const inserted = '* New\n'+nested.replace('*** Leaf','*** New child\n*** Leaf');
   await editor.evaluate((el,text)=>el.replaceText(text,0,el.value.length),inserted);

@@ -25,7 +25,9 @@ export function metadataRanges(source) {
       // An unclosed drawer must not hide the rest of the note or a sibling.
       if (end >= lines.length || !/^\s*:END:\s*$/i.test(lines[end].text)) continue;
       const name = drawer[1].toUpperCase(), label = name;
-      ranges.push({ start: line.from, from: line.from, to: lines[end].to, headingStart, label, kind: name });
+      if (headingStart !== -1 || name !== 'PROPERTIES') {
+        ranges.push({ start: line.from, from: line.from, to: lines[end].to, headingStart, label, kind: name });
+      }
       i = end;
     } else if (history(line.text)) {
       let end = i;

@@ -1,5 +1,6 @@
-import { call, chooseWorkspace, native, onClose, onCloseTab, quit, openExternal, setNativeTheme, zoomNative } from './api.js';
+import { call, chooseWorkspace, native, onClose, onCloseTab, quit, openExternal, setMergedTitlebar, setNativeTheme, zoomNative } from './api.js';
 import { createShortcuts } from './shortcuts.js';
+import { createActionHistory } from './action-history.js';
 import { setupAppearance, resizeSidebar } from './appearance.js';
 import { createAgendaQuery } from './agenda-query.js';
 document.addEventListener('appearance-change', () => {
@@ -14,6 +15,7 @@ import { TabLayout } from './tab-layout.js';
 import { createEditor } from './vendor/editor.js';
 import { taskDialog } from './task-dialog.js';
 import { taskInsertion } from './task-destination.js';
+import { defaultTagColor, tagInk, tagPalette, tagVariable } from './tag-colors.js';
 import { projectOccurrences } from './recurrence.js';
 import { setupWorkspaceSettings, isSettingsFile } from './workspace-settings.js';
 import { timeGrid, bindCalendarGestures, formatTime, formatTimeRange, calendarEventHTML, calendarEventLabel, updateNowLine } from './calendar.js';
@@ -126,6 +128,36 @@ let active = '', view = 'agenda', mode = 'edit', entries = [], tags = [], agenda
 let agendaDate = '';
 let baseEntries = [], occurrenceRange = '';
 const entryIndices = new WeakMap();
+const agendaRepeatUndo = new Map();
+const editorRepeatUndo = new WeakMap();
+let actionHistory = createActionHistory();
+function checkActionTarget(id, path) {
+  if (workspace.id !== id || workspace.folderRole === 'viewer') throw new Error('Workspace is no longer editable.');
+  if (dirty(tabs.get(path)) || tabs.get(path)?.saving) throw new Error(`Wait for edits to ${path} to save first.`);
+}
+function saveAction(label, id, path, note, source) {
+  return actionHistory.perform(label, async record => {
+    checkActionTarget(id, path);
+    const saved = await call('Save', { id, path, revision: note?.revision || '', source });
+    record(path, note, saved);
+    return saved;
+  });
+}
+async function replayAction(direction) {
+  if (view === 'document' && mode === 'edit') return source?.[direction]();
+  const id = workspace.id;
+  try {
+    const label = await actionHistory.replay(direction, async (path, from, to) => {
+      checkActionTarget(id, path);
+      if (to) await call('Save', { id, path, revision: from?.revision || '', source: to.source });
+      else {
+        await call('Remove', { id, path, revision: from.revision });
+        discardRemovedTab(path);
+      }
+    });
+    notify(label ? `${direction === 'undo' ? 'Undid' : 'Redid'}: ${label}.` : `Nothing to ${direction}.`);
+  } finally { await refresh(); }
+}
 function updateOccurrences() {
   const end = new Date(); end.setDate(end.getDate() + 90);
   const calendarEnd = new Date(calendarDate.getFullYear() + 1, 0, 7, 12);
@@ -146,7 +178,7 @@ function updateOccurrences() {
 let calendarMode = 'month', calendarDate = new Date(), openSequence = 0;
 let refreshing = false, searchTimer, noticeTimer, searchSequence = 0, paletteItems = [], paletteSelection = 0, paletteKind = 'commands';
 const recent = [];
-const narrowLayout = matchMedia('(max-width: 800px)');
+const narrowLayout = matchMedia('(max-width: 640px), (pointer: coarse) and (orientation: landscape) and (max-height: 480px)');
 // Keep pinch gestures from magnifying the application chrome in mobile WebKit.
 document.addEventListener('gesturestart', e => { if (navigator.maxTouchPoints > 0) e.preventDefault(); }, { passive: false });
 document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
@@ -157,6 +189,7 @@ const mergedTitlebar = document.getElementById('merged-titlebar');
 mergedTitlebar.checked = localStorage.getItem('orbitalnote-merged-titlebar') !== 'false';
 document.getElementById('titlebar-setting').hidden = !macWindow;
 function applyTitlebar() {
+  if (macWindow) setMergedTitlebar(mergedTitlebar.checked).catch(fail);
   document.documentElement.dataset.mergedTitlebar = String(macWindow && mergedTitlebar.checked);
   layout.position();
 }
@@ -189,12 +222,10 @@ function listen(id, event, fn) { $(id).addEventListener(event, run(fn)); }
 
 function updateSidebars() {
   const left = narrowLayout.matches ? mobileLeftOpen : leftOpen;
-  const compact = activeSurface?.getBoundingClientRect().width < 760;
-  const right = view === 'document' && (narrowLayout.matches || compact ? mobileRightOpen : rightOpen);
+  const right = view === 'document' && (narrowLayout.matches ? mobileRightOpen : rightOpen);
   $('sidebar').hidden = !left;
   $('ribbon').hidden = !left && localStorage.getItem('orbitalnote-hide-ribbon') === 'true';
   if ($('context')) $('context').hidden = !right;
-  if ($('context-scrim')) $('context-scrim').hidden = !right || !compact;
   $('panel-scrim').hidden = !narrowLayout.matches || (!left && !right);
   for (const [id, expanded, side] of [['menu', left, 'left'], ['context-toggle', right, 'right']]) {
     const button = $(id);
@@ -210,7 +241,7 @@ function updateSidebars() {
 }
 function toggleSidebar(side) {
   if (side === 'right' && view !== 'document') return;
-  if (narrowLayout.matches || (side === 'right' && activeSurface?.getBoundingClientRect().width < 760)) {
+  if (narrowLayout.matches) {
     if (side === 'left') { mobileLeftOpen = !mobileLeftOpen; mobileRightOpen = false; }
     else { mobileRightOpen = !mobileRightOpen; mobileLeftOpen = false; }
   } else if (side === 'left') {
@@ -249,7 +280,7 @@ async function confirm(title, message, action) { return !!await dialog(title, `<
 function tabFrom(note, previous = {}) {
   const eol = note.source.includes('\r\n') && !note.source.replaceAll('\r\n', '').includes('\n') ? '\r\n' : '\n';
   const normalized = note.source.replace(/\r\n?/g, '\n');
-  return { ...previous, ...note, raw: note.source, buffer: normalized, saved: normalized, eol, position: previous.position || 0, scroll: previous.scroll || 0, mode: previous.mode || 'edit', surface: previous.surface, vi: previous.vi, documentView: previous.documentView, conflict: false, saving: false };
+  return { ...previous, ...note, raw: note.source, buffer: normalized, saved: normalized, eol, position: previous.position || 0, scroll: previous.scroll || 0, mode: workspace.folderRole === 'viewer' ? 'preview' : previous.mode || 'edit', surface: previous.surface, vi: previous.vi, documentView: previous.documentView, conflict: false, saving: false };
 }
 function rememberPosition() { const t = current(); if (t && view === 'document') { t.position = source.selectionStart; t.scroll = source.scrollTop; } }
 function renderTabs() {
@@ -282,7 +313,7 @@ function createDocumentSurface(path, t) {
   surface.uiElements = new Map([...surface.querySelectorAll('[data-ui]')].map(el => [el.dataset.ui, el]));
   surface.dataset.viewId = t.viewID || 'file:' + path;
   surface.dataset.previewPrefix = `note-${++documentSerial}-`;
-  const find = id => surface.querySelector(`[data-ui="${id}"]`);
+  const find = id => surface.uiElements.get(id);
   const editor = createEditor(surface.querySelector('.source-pane'), () => ({
     path: surface.dataset.path,
     files: workspace.files.filter(file => !file.directory && !isSettingsFile(file.path)).map(file => file.path),
@@ -296,6 +327,9 @@ function createDocumentSurface(path, t) {
   const focused = fn => run(e => { activateTab(surface.dataset.viewId); return fn(e); });
   const bind = (id, event, fn) => find(id).addEventListener(event, focused(fn));
   bind('preview-toggle', 'click', () => setMode(mode === 'edit' ? 'preview' : 'edit'));
+  bind('note-properties', 'click', () => editNoteField());
+  const editTitle = () => editNoteField('TITLE', true);
+  bind('edit-file-title', 'click', editTitle);
   bind('note-back', 'click', () => navigateHistory(-1));
   bind('note-forward', 'click', () => navigateHistory(1));
   bind('save', 'click', save); bind('save-copy', 'click', saveCopy); bind('file-actions', 'click', fileActions);
@@ -313,14 +347,8 @@ function createDocumentSurface(path, t) {
     groups.forEach(d => { d.open = open; }); find('outline-toggle-all').textContent = open ? 'Collapse all' : 'Expand all';
   });
   resizeSidebar(find('context'), 'right');
-  bind('context-scrim', 'click', closeMobileSidebars);
-  const observer = new ResizeObserver(() => {
-    const compact = surface.getBoundingClientRect().width < 760;
-    find('context').hidden = compact ? !(surface === activeSurface && mobileRightOpen) : !rightOpen;
-    find('context-scrim').hidden = !compact || find('context').hidden;
-    if (surface === activeSurface) updateSidebars();
-  });
-  observer.observe(surface); t.resizeObserver = observer;
+  // Each note retains its outline state; only the focused note mounts a sidebar.
+  find('context').remove();
   editor.addEventListener('editor-input', event => {
     const t = tabs.get(surface.dataset.path); if (!t) return;
     const change = event.detail;
@@ -340,9 +368,7 @@ function createDocumentSurface(path, t) {
   });
   editor.addEventListener('task-toggle', run(async e => {
     const path = surface.dataset.path, t = tabs.get(path), buffer = t.buffer;
-    const changed = await call('Edit', { source: buffer, line: e.detail.line, operation: 'complete' });
-    if (tabs.get(path) !== t || t.buffer !== buffer) return;
-    applySource(editor, buffer, changed);
+    await toggleEditorTask(path, t, editor, buffer, e.detail.line);
   }));
   editor.addEventListener('checkbox-toggle', run(async e => {
     const t = tabs.get(surface.dataset.path), buffer = t.buffer;
@@ -400,17 +426,22 @@ function setActiveSurface(surface) {
   // Stable IDs refer to the focused document only; every other document uses
   // its own scoped data-ui elements, with no duplicate IDs across splits.
   if (activeSurface) {
+    const panel = activeSurface.uiElements.get('context');
+    panel.remove();
     if (activeSurface.contains(document.activeElement)) document.activeElement.blur();
-    for (const el of [activeSurface, ...activeSurface.querySelectorAll('[data-ui]')]) el.removeAttribute('id');
+    for (const el of [panel, ...panel.querySelectorAll('[data-ui]'), activeSurface, ...activeSurface.querySelectorAll('[data-ui]')]) el.removeAttribute('id');
   }
   activeSurface = surface;
   if (surface) {
+    const panel = surface.uiElements.get('context');
+    document.querySelector('main').after(panel);
+    for (const el of [panel, ...panel.querySelectorAll('[data-ui]')]) el.id = el.dataset.ui;
     for (const el of [surface, ...surface.querySelectorAll('[data-ui]')]) el.id = el.dataset.ui;
   }
 }
 function closeViewTab(id) {
   layout.remove(id);
-  if (!layout.tabs.size) { active = ''; view = 'welcome'; activeSurface = null; setView(workspace.id ? 'agenda' : 'welcome'); }
+  if (!layout.tabs.size) { active = ''; view = 'welcome'; setActiveSurface(null); setView(workspace.id ? 'agenda' : 'welcome'); }
 }
 function renderTree() {
   const openFolders = new Set([...$('tree').querySelectorAll('details[open]')].map(e => e.dataset.path));
@@ -445,10 +476,12 @@ async function openWorkspace() {
     notify('Wait for your edits to save, or close your edited tabs before switching workspaces.'); return;
   }
   let next;
+  if (workspace.folderRole) { window.location.assign('/access'); return; }
   if (native) next = await chooseWorkspace();
   else { const path = await askText('Open workspace', 'Absolute path to an existing folder', '', 'Open folder'); if (!path) return; next = await call('Open', { path }); }
   if (!next?.id || next.id === workspace.id) return;
-  restoringLayout = true; for (const t of [...tabs.values(), ...duplicateViews.values()]) disposeDocument(t); duplicateViews.clear(); tabs.clear(); layout.reset(); active = ''; activeSurface = null; view = 'agenda'; openSequence++; workspace = next; await refreshData(); await restoreLayout();
+  actionHistory = createActionHistory(); agendaRepeatUndo.clear();
+  restoringLayout = true; for (const t of [...tabs.values(), ...duplicateViews.values()]) disposeDocument(t); duplicateViews.clear(); tabs.clear(); layout.reset(); active = ''; setActiveSurface(null); view = 'agenda'; openSequence++; workspace = next; await refreshData(); await restoreLayout();
   loadRecent();
 }
 async function refreshData() {
@@ -456,7 +489,14 @@ async function refreshData() {
   if (!id) return;
   if (workspace.warnings.length) notify(workspace.warnings.join('\n'), 'error');
   const [data, tagData] = await Promise.all([call('Calendar', { id }), call('Tags', { id })]); if (id !== workspace.id) return; baseEntries = data; occurrenceRange = ''; updateOccurrences(); tags = tagData;
-  $('workspace-name').textContent = workspace.name;
+  $('workspace-name').textContent = workspace.folderRole ? `${workspace.name} · ${workspace.folderRole}` : workspace.name;
+  if (workspace.folderRole) {
+    $('folder-tools').hidden = false;
+    $('folder-tools').lastElementChild.textContent = workspace.folderRole === 'owner' ? 'Share workspace…' : 'Workspace access';
+    $('settings-open').textContent = 'Workspace access…';
+    document.body.dataset.folderRole = workspace.folderRole;
+    $('open-workspace').title = 'Workspace access and history';
+  }
   $('agenda-count').textContent = entries.filter(e => !e.done && e.stamp.date === today()).length || '';
   $('today-label').textContent = dateLabel(today());
   renderTree(); renderAgenda(); renderCalendar(); renderTags();
@@ -468,8 +508,17 @@ async function refresh() {
   try {
     const next = await call('Status');
     if (next.id !== workspace.id) return; // Workspace changes are coordinated by openWorkspace.
-    if (next.version === workspace.version) return;
+    if (next.version === workspace.version && next.folderRole === workspace.folderRole) return;
+    const becameViewer = workspace.folderRole !== 'viewer' && next.folderRole === 'viewer';
     workspace = next;
+    if (becameViewer) {
+      for (const t of [...tabs.values(), ...duplicateViews.values()]) {
+        // Keep an already-dirty buffer available to copy after a downgrade.
+        clearTimeout(t.saveTimer);
+        if (t.surface && !dirty(t)) { t.mode = 'preview'; renderDocument(t); }
+      }
+      if (current()?.surface && !dirty(current())) setMode('preview');
+    }
     if (next.warnings.length) notify(next.warnings.join('\n'));
     await refreshData();
     for (const [p, t] of tabs) {
@@ -504,7 +553,6 @@ async function openNote(path, line) {
 function showDocument() {
   const t = current(); if (!t) return;
   renderDocument(t);
-  $('document-name').textContent = active.replace(/\.org$/i, '');
   renderContext(t); updateStatus(); setMode(mode);
   renderNavigation(t);
   const path = active, id = workspace.id;
@@ -519,17 +567,13 @@ function renderDocument(t) {
   }
   setPreview(t, t.html);
   updateMode(t);
-   const compact = narrowLayout.matches || t.surface.getBoundingClientRect().width < 760;
-   t.surface.querySelector('[data-ui="context"]').hidden = compact ? !(t.surface === activeSurface && mobileRightOpen) : !rightOpen;
-   t.surface.querySelector('[data-ui="context-scrim"]').hidden = !compact || t.surface.querySelector('[data-ui="context"]').hidden;
-  t.surface.querySelector('[data-ui="document-name"]').textContent = t.surface.dataset.path.replace(/\.org$/i, '');
   renderContext(t, t.surface);
   syncEditorScroll(t.surface); updateStatus(t);
   if (t.mode === 'preview') hydrateImages(t);
 }
 function renderContext(doc, surface = activeSurface) {
   if (!surface) return;
-  const outline = surface.querySelector('[data-ui="outline"]');
+  const outline = surface.uiElements.get('outline');
   const signature = JSON.stringify(doc.headings.map(h => [h.line, h.level, h.title]));
   if (outline.renderedSignature !== signature) {
     outline.renderedSignature = signature;
@@ -547,10 +591,11 @@ function renderContext(doc, surface = activeSurface) {
     for (const details of outline.querySelectorAll('details')) details.open = !closed.has(details.dataset.key);
   }
   renderLocalGraph(doc, surface);
-  setHTML(surface.querySelector('[data-ui="properties"]'), Object.entries(doc.metadata || {}).map(([k,v]) => `<button data-file-metadata title="Edit file metadata"><strong>${esc(k)}</strong> ${esc(v)}</button>`).join('') + Object.entries(doc.properties || {}).map(([k, v]) => `<button data-file-property="${esc(k)}" title="Edit ${esc(k)}"><strong>${esc(k)}</strong> ${esc(v)}</button>`).join('') + '<button data-file-metadata>Edit file metadata…</button>');
+  const sidebarField = (key,value,keyword) => `<button data-sidebar-field="${esc(key)}" data-keyword="${keyword}"><strong>${esc((keyword ? noteFields : propertyLabels)[key] || key)}</strong> ${keyword && key === 'FILETAGS' ? noteTags(value) : esc(value)}</button>`;
+  setHTML(surface.uiElements.get('properties'), Object.entries(doc.metadata || {}).map(([k,v]) => sidebarField(k,v,true)).join('') + Object.entries(doc.properties || {}).map(([k,v]) => sidebarField(k,v,false)).join('') + '<button data-sidebar-field="">+ Add property</button>');
 }
 async function renderLocalGraph(doc, surface) {
-  const root = surface?.querySelector('[data-ui="local-graph"]');
+  const root = surface?.uiElements.get('local-graph');
   if (!root || !workspace.id) return;
   const path = surface.dataset.path, id = workspace.id;
   const signature = JSON.stringify([id, workspace.version, path, doc.links]);
@@ -558,21 +603,111 @@ async function renderLocalGraph(doc, surface) {
   root.graphSignature = signature;
   try {
     const backlinks = await call('Backlinks', { id, path });
-    if (!root.isConnected || workspace.id !== id || root.graphSignature !== signature) return;
+    if (workspace.id !== id || root.graphSignature !== signature) return;
     patchHTML(root, localGraphHTML(path, localNeighbors(path, doc.links, backlinks, workspace.files)));
   } catch {
     if (root.graphSignature === signature) { root.graphSignature = null; patchHTML(root, '<p class="local-graph-empty">Linked notes could not be loaded.</p>'); }
   }
 }
 function setHTML(element, html) { patchHTML(element, html); }
+const noteFields = { TITLE: 'Title', FILETAGS: 'Tags', DESCRIPTION: 'Description', AUTHOR: 'Author', CATEGORY: 'Category' };
+const propertyLabels = { OWNER: 'Owner', EFFORT: 'Effort', LOCATION: 'Location', CUSTOM_ID: 'Custom ID', ID: 'ID' };
+function displayFieldValue(key,value) {
+  if (key !== 'EFFORT') return value;
+  const duration = /^(\d+):([0-5]\d)$/.exec(value);
+  if (!duration) return value;
+  return [Number(duration[1]) && `${Number(duration[1])} hr`, Number(duration[2]) && `${Number(duration[2])} min`].filter(Boolean).join(' ') || '0 min';
+}
+function editDisplayedValue(button, key, keyword, t, heading = null) {
+  if (workspace.folderRole === 'viewer') return;
+  const buffer = t.buffer, editor = t.surface.uiElements.get('source'), path = t.surface.dataset.path;
+  if (buffer !== (t.outlineSource ?? t.source).replace(/\r\n?/g,'\n')) {
+    notify('The note changed. Please try again.'); return;
+  }
+  const original = keyword ? t.metadata?.[key] : (heading ? heading.properties : t.properties)?.[key];
+  const row = document.createElement('form');
+  row.className = 'note-value-edit';
+  row.innerHTML = `<label>${esc((keyword ? noteFields : propertyLabels)[key] || key)}<input required></label><button type="submit">Save</button><button type="button">Cancel</button>`;
+  const input = row.querySelector('input');
+  input.value = original ?? '';
+  button.hidden = true; button.after(row); input.focus(); input.select();
+  const close = () => { row.remove(); button.hidden = false; button.focus({preventScroll:true}); };
+  row.querySelector('[type=button]').onclick = close;
+  row.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  row.onsubmit = run(async e => {
+    e.preventDefault();
+    if (!liveDocument(path,t) || buffer !== t.buffer) { notify('The note changed. Please reopen the field.'); close(); return; }
+    const value = input.value;
+    const changed = await call('Edit', {source:buffer, line:heading?.line, operation:keyword ? 'file-metadata' : heading ? 'property' : 'file-property', value:JSON.stringify(keyword ? {[key]:value} : {name:key,value})});
+    if (liveDocument(path,t) && buffer === t.buffer) applySource(editor,buffer,changed);
+    close();
+  });
+}
+function noteTags(value) {
+  return value.split(/[:\s]+/).filter(Boolean).map(tag => `<span class="note-tag" style="--tag-ink:${tagInk(tag)}">${esc(tag)}</span>`).join(' ');
+}
+function noteHeader(t) {
+  const meta = t.metadata || {};
+  const title = meta.TITLE?.trim();
+  const field = (key, value, keyword) => {
+    const label = (keyword ? noteFields : propertyLabels)[key] || key;
+    const display = key === 'FILETAGS' && keyword ? noteTags(value) : esc(displayFieldValue(key,value));
+    return `<button class="note-detail" data-note-field="${esc(key)}" data-keyword="${keyword}"><span>${esc(label)}</span><strong>${display}</strong></button>`;
+  };
+  const headline = title ? `<button class="note-headline" data-note-field="TITLE" data-keyword="true" title="Edit note title">${esc(title)}</button>` : '';
+  const description = meta.DESCRIPTION ? `<button class="note-description" data-note-field="DESCRIPTION" data-keyword="true">${esc(meta.DESCRIPTION)}</button>` : '';
+  const details = Object.entries(meta).filter(([k]) => Object.hasOwn(noteFields, k) && !['TITLE','DESCRIPTION'].includes(k)).map(([k,v]) => field(k,v,true)).join('') + Object.entries(t.properties || {}).map(([k,v]) => field(k,v,false)).join('');
+  return headline || description || details ? `<header class="note-front">${headline}${description}<div class="note-details">${details}</div></header>` : '';
+}
+
+async function editNoteField(initial = '', keyword = false, heading = null) {
+  const t = current(), path = active, editor = source;
+  if (!t || workspace.folderRole === 'viewer' || $('modal').open) return;
+  const buffer = t.buffer, doc = await call('Preview', { source: buffer });
+  if (active !== path || !liveDocument(path,t) || buffer !== t.buffer || $('modal').open) return;
+  const props = heading?.properties || (heading ? {} : doc.properties) || {};
+  const choices = [];
+  if (!heading) for (const [key,label] of Object.entries(noteFields)) choices.push({key,label,keyword:true,value:doc.metadata?.[key]});
+  for (const key of new Set([...Object.keys(props), 'OWNER','EFFORT','LOCATION','CUSTOM_ID'])) {
+    choices.push({key,label:propertyLabels[key] || key,value:props[key]});
+  }
+  const selected = choices.findIndex(c => c.key === initial && !!c.keyword === keyword);
+  const form = dialog(heading ? 'Heading properties' : 'File properties',
+    `<p class="field-scope">${heading ? 'Heading' : 'File'} · ${esc(heading ? heading.title : path)}</p><label>Property<select name="field"><option value="">Choose a property…</option>${choices.map((c,i) => `<option value="${i}" ${i === selected ? 'selected' : ''}>${esc(c.label)}${c.value ? ' · '+esc(c.value) : ''}</option>`).join('')}<option value="custom">Custom property…</option></select></label><label hidden>Property name<input name="key" placeholder="e.g. REVIEWER"></label><label>Value<input name="value"></label><label hidden><input type="checkbox" name="remove"> Remove this property</label>`, 'Save property');
+  const body = $('modal-body'), select = body.querySelector('select'), input = body.querySelector('[name=value]'), custom = body.querySelector('[name=key]'), remove = body.querySelector('[name=remove]');
+  const durations = document.createElement('datalist'); durations.id = 'property-durations';
+  for (const duration of ['0:15','0:30','0:45','1:00','2:00','4:00']) durations.append(new Option(displayFieldValue('EFFORT',duration),duration));
+  body.append(durations);
+  select.required = true;
+  const update = () => {
+    const c = select.value !== '' && choices[select.value];
+    custom.parentElement.hidden = select.value !== 'custom'; custom.required = !custom.parentElement.hidden;
+    input.value = c?.value ?? ''; input.disabled = !select.value;
+    input.placeholder = c?.key === 'EFFORT' ? '0:30' : c?.key === 'FILETAGS' ? 'work design' : c?.key === 'OWNER' ? 'Name' : '';
+    if (c?.key === 'EFFORT') input.setAttribute('list',durations.id); else input.removeAttribute('list');
+    remove.parentElement.hidden = c?.value == null; remove.checked = false;
+  };
+  update(); select.addEventListener('change', () => {
+    update();
+    queueMicrotask(() => (select.value === 'custom' ? custom : input).focus());
+  });
+  if (selected >= 0) input.focus();
+  const data = await form;
+  if (!data || active !== path || !liveDocument(path,t) || buffer !== t.buffer) return;
+  const choice = choices[data.get('field')], key = choice?.key || data.get('key').trim(), value = data.get('value');
+  const changed = await call('Edit', { source:buffer, line:heading?.line, operation:choice?.keyword ? 'file-metadata' : heading ? 'property' : 'file-property',
+    value:JSON.stringify(choice?.keyword ? { [key]: data.has('remove') ? '' : value } : {name:key,value,remove:data.has('remove')}) });
+  if (active === path && liveDocument(path,t) && buffer === t.buffer) applySource(editor,buffer,changed);
+}
 function setPreview(t, html) {
   // A hidden reading view has no work to do while typing in source. Build it
   // on entry, while still updating any other visible reading views of the file.
   if (t.mode !== 'preview') return;
   const preview = t.surface.querySelector('[data-ui="preview"]'), prefix = t.surface.dataset.previewPrefix;
   const preparedSource = (t.outlineSource ?? t.source).replace(/\r\n?/g, '\n');
-  if (preview.renderedHTML === html && preview.preparedSource === preparedSource) return;
-  if (preview.renderedHTML === html) { preview.preparedSource = preparedSource; t.documentView.prepare(preparedSource, t.headings); return; }
+  const header = noteHeader(t);
+  if (preview.renderedHTML === html && preview.renderedHeader === header && preview.preparedSource === preparedSource) return;
+  preview.renderedHeader = header;
   preview.preparedSource = preparedSource;
   const scroll = preview.scrollTop;
   preview.renderedHTML = html;
@@ -580,20 +715,34 @@ function setPreview(t, html) {
   // Planning is supporting document metadata, rather than body prose. Only
   // decorate standalone planning paragraphs; mixed content stays untouched.
   for (const paragraph of preview.querySelectorAll('p')) {
-    const text = paragraph.textContent.trim();
-    if (!/^(?:(?:SCHEDULED|DEADLINE|CLOSED):\s*(?:<[^>]+>|\[[^\]]+\])\s*)+$/.test(text)) continue;
-    paragraph.classList.add('preview-planning');
-    paragraph.replaceChildren();
-    for (const match of text.matchAll(/(SCHEDULED|DEADLINE|CLOSED):\s*[<\[]([^>\]]+)[>\]]/g)) {
-      const item = document.createElement(match[1] === 'CLOSED' ? 'span' : 'button'), label = document.createElement('span');
+    const text = paragraph.textContent;
+    const prefix = /^\s*(?:(?:SCHEDULED|DEADLINE|CLOSED):[ \t]*(?:<\d{4}-[^>\n]+>|\[\d{4}-[^\]\n]+\])\s*)+/.exec(text);
+    const event = !prefix && /^\s*<(\d{4}-\d\d-\d\d[^>\n]*)>(?=\s|$)\s*/.exec(text);
+    if ((!prefix && !event) || paragraph.closest('blockquote,li,td,details')) continue;
+    const planning = document.createElement('div');
+    planning.className = 'preview-planning';
+    paragraph.before(planning);
+    // Remove just the matched text, retaining links and emphasis in the prose.
+    const nodes = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+    let remaining = (prefix || event)[0].length;
+    while (remaining && nodes.nextNode()) {
+      const node = nodes.currentNode, count = Math.min(node.length, remaining);
+      node.deleteData(0, count); remaining -= count;
+    }
+    if (!paragraph.textContent.trim() && !paragraph.querySelector('img')) paragraph.remove();
+    for (const match of event ? [[null,'EVENT',event[1]]] : prefix[0].matchAll(/(SCHEDULED|DEADLINE|CLOSED):\s*[<\[]([^>\]]+)[>\]]/g)) {
+      const editable = match[1] !== 'CLOSED' && planning.closest('[class^="outline-text-"]');
+      const item = document.createElement(editable ? 'button' : 'span'), label = document.createElement('span');
       if (item.tagName === 'BUTTON') {
         item.type = 'button'; item.dataset.planningKind = match[1].toLowerCase();
         item.setAttribute('aria-label', `Edit task ${match[1].toLowerCase()}`);
       }
       label.className = 'preview-planning-label';
       label.textContent = match[1][0] + match[1].slice(1).toLowerCase();
-      item.append(label, document.createTextNode(' ' + match[2]));
-      paragraph.append(item);
+      const value = match[2].replace(/^(\d{4})-(\d\d)-(\d\d)(?: [A-Za-z]{3}\b)?/, (_,y,m,d) =>
+        new Date(Number(y),Number(m)-1,Number(d),12).toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric'}));
+      item.append(label, document.createTextNode(' ' + value));
+      planning.append(item);
     }
   }
   // Older Org files keep repeat history outside LOGBOOK. Collect only history
@@ -609,12 +758,10 @@ function setPreview(t, html) {
       }
     }
     if (!history.length) continue;
-    let details = [...content.children].find(child => child.tagName === 'DETAILS' && child.querySelector('summary')?.textContent === 'Properties');
-    if (!details) {
-      details = document.createElement('details');
-      const summary = document.createElement('summary'); summary.textContent = 'Properties';
-      details.append(summary); history[0].closest('ul, .preview-logbook').before(details);
-    }
+    const details = document.createElement('details');
+    const summary = document.createElement('summary'); summary.textContent = 'Activity';
+    details.className = 'preview-properties';
+    details.append(summary); history[0].closest('ul, .preview-logbook').before(details);
     let table = details.querySelector('table');
     if (!table) { table = document.createElement('table'); details.append(table); }
     for (const entry of history) {
@@ -628,7 +775,9 @@ function setPreview(t, html) {
     }
   }
   for (const details of preview.querySelectorAll('details')) {
-    if (details.querySelector(':scope > summary')?.textContent === 'Properties') details.classList.add('preview-properties');
+    if (details.querySelector(':scope > summary')?.textContent !== 'Properties') continue;
+    if (!t.focusTitle && !details.closest('[id^="outline-container-"]') && Object.keys(t.properties || {}).length) details.remove();
+    else details.classList.add('preview-properties');
   }
   const checkboxLines = []; let block = false, drawer = false;
   t.buffer.split('\n').forEach((line, index) => {
@@ -661,6 +810,10 @@ function setPreview(t, html) {
   let headingIndex = 0;
   for (const heading of preview.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
     const title = heading.textContent.trim();
+    for (const tag of heading.querySelectorAll('.tags > span')) {
+      tag.classList.add('note-tag');
+      tag.style.setProperty('--tag-ink', tagInk(tag.textContent.trim()));
+    }
     const controls = document.createElement('span'); controls.className = 'heading-gutter-anchor'; heading.prepend(controls);
     const task = t.headings?.[headingIndex++];
     if (task) {
@@ -675,6 +828,20 @@ function setPreview(t, html) {
         const offset = t.buffer.split('\n').slice(0, task.line - 1).reduce((n, line) => n + line.length + 1, 0);
         source.setSelectionRange(offset, offset); t.previewHeading = heading.id;
       };
+      const details = heading.nextElementSibling?.querySelector(':scope > details.preview-properties');
+      if (details?.firstElementChild?.textContent === 'Properties') {
+        for (const row of details.querySelectorAll('tr')) {
+          const key = row.firstElementChild.textContent, cell = row.querySelector('td');
+          if (!cell || !Object.hasOwn(task.properties || {}, key)) continue;
+          const button = document.createElement('button');
+          button.className = 'property-cell'; button.textContent = displayFieldValue(key,cell.textContent);
+          button.setAttribute('aria-label', `Edit ${propertyLabels[key] || key}: ${button.textContent}`);
+          row.firstElementChild.textContent = propertyLabels[key] || key;
+          cell.replaceChildren(button);
+          button.onclick = () => { selectHeading(); editDisplayedValue(button,key,false,t,task); };
+        }
+      }
+      heading.addEventListener('click', e => { if (!e.target.closest('a, button')) selectHeading(); });
       for (const planning of heading.parentElement.querySelectorAll('[data-planning-kind]')) {
         if (planning.closest('[id^="' + prefix + 'outline-container-"]') !== heading.parentElement) continue;
         planning.addEventListener('click', run(async () => { selectHeading(); await editTaskAtCursor(planning.dataset.planningKind); }));
@@ -688,6 +855,9 @@ function setPreview(t, html) {
         toggle.setAttribute('aria-label', `${task.done ? 'Reopen' : 'Complete'} task: ${task.state}`);
         toggle.addEventListener('click', run(async e => { e.stopPropagation(); selectHeading(); await headingAction('complete'); }));
         state.replaceWith(toggle);
+        const label = document.createElement('span'); label.className = 'task-heading-title';
+        (heading.querySelector(':scope > .priority') || toggle).after(label);
+        while (label.nextSibling && !label.nextSibling.matches?.('.tags, .heading-clock-status')) label.append(label.nextSibling);
       }
     }
     const body = heading.nextElementSibling;
@@ -715,11 +885,15 @@ function setPreview(t, html) {
       heading.classList.remove('heading-controls-visible');
       t.documentView.fold(Number(heading.dataset.sourceHeading), false, primaryModifier(e));
     });
-    heading.append(ellipsis);
+    heading.insertBefore(ellipsis, heading.querySelector('.heading-clock-status'));
     controls.append(button);
   }
   if (preview.querySelector('.src-mermaid, .src-latex') || /\\\(|\\\[|\$/.test(preview.textContent)) {
     import('./vendor/rich.js').then(module => module.renderRichPreview(preview)).catch(fail);
+  }
+  if (!t.focusTitle) preview.insertAdjacentHTML('afterbegin', header);
+  if (workspace.folderRole === 'viewer') {
+    for (const button of preview.querySelectorAll('[data-note-field], .property-cell')) button.disabled = true;
   }
   preview.scrollTop = scroll;
   t.documentView.prepare((t.outlineSource ?? t.source).replace(/\r\n?/g, '\n'), t.headings);
@@ -727,6 +901,9 @@ function setPreview(t, html) {
 function updateStatus(t = current()) {
   if (!t?.surface) return;
   const find = id => t.surface.uiElements.get(id), editor = find('source');
+  const displayPath = t.surface.dataset.path.replace(/\.org$/i, ''), titleButton = find('edit-file-title');
+  if (titleButton.textContent !== displayPath) titleButton.textContent = displayPath;
+  titleButton.disabled = workspace.folderRole === 'viewer';
   find('save-state').textContent = t.saving ? 'Saving…' : t.conflict ? 'External change · buffer preserved' : t.saveError ? 'Auto-save failed · edits retained' : dirty(t) ? 'Waiting to save…' : 'Saved to disk';
   find('save').disabled = !dirty(t) || t.saving || t.conflict;
   find('conflict').hidden = !t.conflict;
@@ -738,6 +915,7 @@ function syncEditorScroll(surface) { /* The rich editor owns wrapping, highlight
 function syncScroll() { if (activeSurface) syncEditorScroll(activeSurface); }
 function setMode(next) {
   const t = current(); if (!t) return;
+  if (workspace.folderRole === 'viewer') next = 'preview';
   next = next === 'preview' ? 'preview' : 'edit';
   const anchor = next !== t.mode ? t.documentView.capture(t.mode) : null;
   mode = t.mode = next === 'preview' ? 'preview' : 'edit'; updateMode(t);
@@ -751,8 +929,10 @@ function setMode(next) {
 }
 function updateMode(t) {
   t.surface.querySelector('[data-ui="panes"]').dataset.mode = t.mode;
+  t.surface.uiElements.get('context').dataset.mode = t.mode;
   const toggle = t.surface.querySelector('[data-ui="preview-toggle"]'), label = t.mode === 'edit' ? 'Read preview' : 'Edit source';
-  toggle.disabled = false;
+  t.surface.uiElements.get('note-properties').disabled = workspace.folderRole === 'viewer';
+  toggle.disabled = workspace.folderRole === 'viewer';
   if (toggle.dataset.renderedMode === t.mode) return;
   toggle.dataset.renderedMode = t.mode;
   toggle.innerHTML = icon(t.mode === 'edit' ? 'book' : 'pencil'); toggle.title = label; toggle.setAttribute('aria-label', label); toggle.setAttribute('aria-pressed', String(t.mode === 'preview'));
@@ -911,8 +1091,8 @@ async function closeTab(path) {
   if (replacement) {
     const [id, other] = replacement;
     clearTimeout(t.previewTimer); clearTimeout(t.saveTimer);
-    t.resizeObserver?.disconnect(); t.documentView?.dispose(); t.vi?.dispose(); t.surface.querySelector('[data-ui="source"]').dispose();
-    for (const key of ['surface', 'vi', 'documentView', 'resizeObserver', 'mode', 'position', 'scroll', 'previewHeading', 'navigation']) t[key] = other[key];
+    t.documentView?.dispose(); t.vi?.dispose(); t.surface.querySelector('[data-ui="source"]').dispose();
+    for (const key of ['surface', 'vi', 'documentView', 'mode', 'position', 'scroll', 'previewHeading', 'navigation']) t[key] = other[key];
     layout.remove('file:' + path);
     duplicateViews.delete(id);
     t.surface.dataset.viewId = 'file:' + path;
@@ -924,10 +1104,10 @@ async function closeTab(path) {
   }
   if (dirty(t) && !await confirm('Close unsaved note?', `Discard your unsaved edits to ${path}?`, 'Discard edits')) return;
   disposeDocument(t); tabs.delete(path); layout.remove('file:' + path);
-  if (!layout.tabs.size) { active = ''; view = 'agenda'; activeSurface = null; setView('agenda'); }
+  if (!layout.tabs.size) { active = ''; view = 'agenda'; setActiveSurface(null); setView('agenda'); }
   renderTabs();
 }
-function disposeDocument(t) { clearTimeout(t?.previewTimer); clearTimeout(t?.saveTimer); t?.resizeObserver?.disconnect(); t?.documentView?.dispose(); t?.vi?.dispose(); t?.surface?.querySelector('[data-ui="source"]')?.dispose(); }
+function disposeDocument(t) { clearTimeout(t?.previewTimer); clearTimeout(t?.saveTimer); t?.documentView?.dispose(); t?.vi?.dispose(); t?.surface?.querySelector('[data-ui="source"]')?.dispose(); }
 const parentFolder = path => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
 async function askDestination(title, { folder = '', name = '', directory = false, original = '', action = 'Create note' } = {}) {
   if ($('modal').open) return null;
@@ -951,7 +1131,7 @@ async function createFile(folder) {
   const id = workspace.id;
   if (!id) return;
   const path = await askDestination('New note', { folder: typeof folder === 'string' ? folder : parentFolder(active) }); if (!path || id !== workspace.id) return;
-  await call('Save', { id, path, source: '', revision: '' }); workspace = await call('Status'); await refreshData(); await openNote(path);
+  await saveAction('Create note', id, path, null, ''); workspace = await call('Status'); await refreshData(); await openNote(path);
   current()?.surface.querySelector('[data-ui="source"]').focus();
 }
 async function createFolder(folder) {
@@ -967,20 +1147,27 @@ async function saveCopy() {
   const t = current(); if (!t) return;
   const id = workspace.id;
   const path = await askDestination('Save a separate copy', { folder: parentFolder(t.path), name: t.path.split('/').pop().replace(/\.org$/i, '-conflict'), action: 'Save copy' }); if (!path || id !== workspace.id) return;
-  await call('Save', { id, path, source: t.raw, revision: '' }); workspace = await call('Status'); await refreshData(); await openNote(path);
+  await saveAction('Save note copy', id, path, null, t.raw); workspace = await call('Status'); await refreshData(); await openNote(path);
 }
 function fileActions(event) { showFileMenu(active, event?.currentTarget || $('file-actions'), true); }
+function changePresentation() {
+  const t = current();
+  setMode('edit');
+  t.rawSource = !t.rawSource;
+  source.setRawSource(t.rawSource);
+  source.focus();
+}
 function showFileMenu(path, anchor, documentActions = false) {
   const fold = async action => { if (active !== path || view !== 'document') await openNote(path); headingFoldCommand(action); };
   const duplicate = async edge => { if (!tabs.has(path)) await openNote(path); duplicateDocument(path, edge); };
-  showActionMenu(anchor, 'File actions', [...(documentActions ? [['Fold all', () => fold('fold-all')], ['Unfold all', () => fold('unfold-all')], ['Open in new tab', () => duplicate()], ['Split right', () => duplicate('right')], ['Split down', () => duplicate('bottom')]] : []), ['File metadata…', async () => { if (active !== path || view !== 'document') await openNote(path); await fileMetadata(); }], ['Rename or move…', () => fileAction(path, 'rename')], ['Save a copy…', () => fileAction(path, 'copy')], ['Delete file…', () => fileAction(path, 'delete')]]);
+  showActionMenu(anchor, 'File actions', [...(documentActions ? [[current()?.rawSource ? 'Use formatted editor' : 'Show Org source', changePresentation], ['Fold all', () => fold('fold-all')], ['Unfold all', () => fold('unfold-all')], ['Open in new tab', () => duplicate()], ['Split right', () => duplicate('right')], ['Split down', () => duplicate('bottom')]] : []), ['File metadata…', async () => { if (active !== path || view !== 'document') await openNote(path); await fileMetadata(); }], ['Rename or move…', () => fileAction(path, 'rename')], ['Save a copy…', () => fileAction(path, 'copy')], ['Delete file…', () => fileAction(path, 'delete')]]);
 }
 async function fileAction(path, action) {
   const t = tabs.get(path), id = workspace.id;
   if (action === 'copy') {
     const note = t || await call('Read', { id, path });
     const to = await askDestination('Save a copy', { folder: parentFolder(path), name: path.split('/').pop().replace(/\.org$/i, '-copy'), action: 'Save copy' }); if (!to || id !== workspace.id) return;
-    await call('Save', { id, path: to, source: t ? t.raw : note.source, revision: '' }); workspace = await call('Status'); await refreshData(); return;
+    await saveAction('Copy note', id, to, null, t ? t.raw : note.source); workspace = await call('Status'); await refreshData(); return;
   }
   if (dirty(t) || t?.saving) { notify('Save your edits before renaming or deleting this file.'); return; }
   if (action === 'rename') {
@@ -993,11 +1180,22 @@ async function fileAction(path, action) {
     const note = t || await call('Read', { id, path });
     if (!await confirm('Delete note?', `${path} will be permanently removed from disk.`, 'Delete note')) return;
     if (id !== workspace.id || dirty(t) || t?.saving) return;
-    await call('Remove', { id, path, revision: note.revision });
-    if (t) { for (const [key, copy] of duplicateViews) if (copy.path === path) closeDuplicate(key); disposeDocument(t); tabs.delete(path); layout.remove('file:' + path); }
-    if (!layout.tabs.size) { active = ''; activeSurface = null; setView('agenda'); }
+    await actionHistory.perform('Delete note', async record => {
+      checkActionTarget(id, path);
+      const before = { revision: note.revision, source: t ? t.raw : note.source };
+      await call('Remove', { id, path, revision: note.revision });
+      record(path, before, null);
+    });
+    discardRemovedTab(path);
   }
   workspace = await call('Status'); await refreshData(); renderTree();
+}
+function discardRemovedTab(path) {
+  const t = tabs.get(path);
+  if (!t || dirty(t) || t.saving) return;
+  for (const [key, copy] of duplicateViews) if (copy.path === path) closeDuplicate(key);
+  disposeDocument(t); tabs.delete(path); layout.remove('file:' + path);
+  if (!layout.tabs.size) { active = ''; setActiveSurface(null); setView('agenda'); }
 }
 function folderActions(path, anchor) {
   showActionMenu(anchor, 'Folder actions', [['New note…', () => createFile(path)], ['New subfolder…', () => createFolder(path)], ['Rename or move…', () => folderAction(path, 'rename')], ['Delete empty folder…', () => folderAction(path, 'delete')]]);
@@ -1025,7 +1223,7 @@ const agendaQuery = createAgendaQuery($('agenda-query-builder'), renderAgenda, {
 });
 const agendaBasics = document.createElement('div');
 agendaBasics.className = 'query-agenda-basics';
-agendaBasics.append($('agenda-filters'), $('agenda-query').closest('.agenda-query-input'));
+agendaBasics.append($('agenda-query').closest('.agenda-query-input'));
 $('agenda-query-builder').querySelector('.query-header').after(agendaBasics);
 let calendarQueryContext = { range: 'all', text: '', kind: '' };
 const calendarQuery = createAgendaQuery($('calendar-query-builder'), renderCalendar, {
@@ -1036,22 +1234,32 @@ const calendarQuery = createAgendaQuery($('calendar-query-builder'), renderCalen
 $('calendar-query-builder').querySelector('[data-saved-view]').id = 'calendar-view';
 $('calendar-query-builder').querySelector('.query-header strong').textContent = 'Filter calendar';
 $('calendar-query-builder').querySelector('.query-popup').setAttribute('aria-label', 'Calendar filters');
+// A compact pane uses a native picker for the same choices. Route selections
+// through the buttons so keyboard, saved views and date navigation stay in sync.
+function compactPlannerView(group, attribute) {
+  const select = document.createElement('select');
+  select.className = 'planner-view-select';
+  select.setAttribute('aria-label', group.getAttribute('aria-label'));
+  select.dataset.native = 'true';
+  const buttons = [...group.querySelectorAll('button')];
+  for (const button of buttons) select.add(new Option(button.textContent, button.dataset[attribute]));
+  select.onchange = () => buttons[select.selectedIndex].click();
+  group.after(select);
+  return select;
+}
+const compactAgendaRange = compactPlannerView($('agenda-filters'), 'filter');
+const compactCalendarMode = compactPlannerView($('calendar-modes'), 'calendar');
 function agendaMatches(e) {
   const q = $('agenda-query').value.trim().toLowerCase(), kind = $('kind-filter').value;
   return agendaQuery.matches(e) && (!kind || kind === e.stamp.kind) && (!q || [e.path, e.title, e.state, ...e.tags, ...(e.fileTags || [])].join(' ').toLowerCase().includes(q));
 }
 // Stable defaults and workspace-local overrides; colors never modify Org source.
-const tagPalette = [
-  ['Blue', '#75adf5'], ['Teal', '#66bcb3'], ['Green', '#8cba80'], ['Gold', '#d3b16c'],
-  ['Orange', '#d69b75'], ['Rose', '#cd879b'], ['Violet', '#aa96d5'], ['Slate', '#97a9bd'],
-];
+function tagOverrides() {
+  try { return JSON.parse(localStorage.getItem('org-tag-colors-' + workspace.key) || '{}') || {}; } catch { return {}; }
+}
 function tagColor(name) {
-  let overrides = {};
-  try { overrides = JSON.parse(localStorage.getItem('org-tag-colors-' + workspace.key) || '{}') || {}; } catch {}
-  const saved = overrides[name];
-  if (tagPalette.some(([, color]) => color === saved)) return saved;
-  let hash = 0; for (const ch of name) hash = (Math.imul(hash, 31) + ch.codePointAt(0)) >>> 0;
-  return tagPalette[hash % tagPalette.length][1];
+  const saved = tagOverrides()[name];
+  return tagPalette.some(([,color]) => color === saved) ? saved : defaultTagColor(name);
 }
 function entryColorStyle(e) {
   const tag = e.tags[0] || e.fileTags?.[0];
@@ -1059,6 +1267,9 @@ function entryColorStyle(e) {
 }
 function entryHTML(e) {
   const index = entryIndices.get(e);
+  const undo = agendaRepeatUndo.get(e.path);
+  const canReopen = e.stamp.kind === 'completed' && undo?.id === workspace.id && undo.revision === e.revision && undo.line === e.line &&
+    undo.dates.some(st => st.date === e.stamp.date && st.time === e.stamp.time);
   const clock = e.done || e.projected ? '' : `<button class="icon-button task-clock" data-clock="${index}" aria-pressed="${!!e.clock}" aria-label="${e.clock ? 'Clock out of' : 'Clock in to'} ${esc(e.title)}" title="${e.clock ? 'Clock out' : 'Clock in'}">${icon(e.clock ? 'clock-stop' : 'clock')}</button>`;
   const actions = `<div class="agenda-row-actions">${clock}<button class="icon-button agenda-edit" data-edit-task="${index}" aria-label="Edit task: ${esc(e.title)}" title="Edit task">${icon('pencil')}</button></div>`;
   const time = formatTimeRange(e.stamp.time, e.stamp.endTime, $('calendar-time-format').value);
@@ -1067,7 +1278,7 @@ function entryHTML(e) {
   const kind = { scheduled: 'Scheduled', deadline: 'Deadline', event: 'Event', timestamp: 'Event', todo: 'Unscheduled', completed: 'Completed' }[e.stamp.kind] || e.stamp.kind;
   const detail = [overdue && time, kind, e.projected && 'Projected', e.stamp.repeater].filter(Boolean).join(' · ');
   const tags = [...new Set([...e.tags, ...(e.fileTags || [])])].slice(0, 2).map(t => `<span class="entry-tag" style="--tag-color:${tagColor(t)}">${esc(t)}</span>`).join('');
-  return `<div data-key="${esc(e.path+':'+e.line+':'+e.stamp.kind+':'+e.stamp.date+':'+e.stamp.time)}" class="agenda-row ${e.done ? 'completed' : ''} ${e.projected ? 'projected' : ''}">${e.state ? e.stamp.kind === 'completed' || e.projected ? `<span class="task-state ${e.done ? 'org-done' : 'org-todo'}" title="${esc(e.state)}">${esc(e.state)}</span>` : `<button class="agenda-complete task-state ${e.done ? 'org-done' : 'org-todo'}" data-complete="${index}" title="${esc(e.state)}" aria-label="${e.done ? 'Reopen' : 'Mark'} ${esc(e.title)}${e.done ? '' : ' as done'}">${esc(e.state)}</button>` : ''}<div role="group" tabindex="0" aria-label="Open task: ${esc(e.title)}" title="${esc(e.title)}" class="agenda-entry ${esc(e.stamp.kind)} ${overdue ? 'is-overdue' : ''}" ${entryColorStyle(e)} data-open="${esc(e.path)}" data-line="${e.line}"><span class="entry-main"><strong>${taskTitleHTML(e.title, e.path)}</strong><span class="entry-meta"><small class="entry-source" title="${esc(e.path)}">${esc(e.path)}</small>${tags}</span></span><span class="entry-date"><span class="entry-when">${esc(when)}</span><small>${esc(detail)}</small></span></div>${actions}</div>`;
+  return `<div data-key="${esc(e.path+':'+e.line+':'+e.stamp.kind+':'+e.stamp.date+':'+e.stamp.time)}" class="agenda-row ${e.done ? 'completed' : ''} ${e.projected ? 'projected' : ''}">${e.state ? (e.stamp.kind === 'completed' && !canReopen) || e.projected ? `<span class="task-state ${e.done ? 'org-done' : 'org-todo'}" title="${esc(e.state)}"><span>${esc(e.state)}</span></span>` : `<button class="agenda-complete task-state ${e.done ? 'org-done' : 'org-todo'}" data-complete="${index}" title="${esc(e.state)}" aria-label="${e.done ? 'Reopen' : 'Mark'} ${esc(e.title)}${e.done ? '' : ' as done'}"><span>${esc(e.state)}</span></button>` : ''}<div role="group" tabindex="0" aria-label="Open task: ${esc(e.title)}" title="${esc(e.title)}" class="agenda-entry ${esc(e.stamp.kind)} ${overdue ? 'is-overdue' : ''}" ${entryColorStyle(e)} data-open="${esc(e.path)}" data-line="${e.line}"><span class="entry-main"><strong>${taskTitleHTML(e.title, e.path)}</strong><span class="entry-meta"><small class="entry-source" title="${esc(e.path)}">${esc(e.path)}</small>${tags}</span></span><span class="entry-date"><span class="entry-when">${esc(when)}</span><small>${esc(detail)}</small></span></div>${actions}</div>`;
 }
 async function editAgendaTask(item) {
   if (!item) return;
@@ -1084,7 +1295,7 @@ async function editAgendaTask(item) {
   if (busy()) { notify('The open note has edits. Save them before editing this task.'); return; }
   const changed = await call('Edit', { source: note.source, line: heading.line, operation: data.deleteHeading ? 'delete-heading' : 'task', value: data.deleteHeading ? '' : JSON.stringify({ ...taskValues(data), previousKind: stamp?.kind }) });
   if (busy() || workspace.id !== id) return;
-  await call('Save', { id, path, source: changed, revision: note.revision });
+  await saveAction(data.deleteHeading ? 'Delete task' : 'Edit task', id, path, note, changed);
   await refresh();
 }
 function runningClocks() { return [...new Map(entries.filter(e => e.clock).map(e => [e.path + ':' + e.line, e])).values()]; }
@@ -1099,15 +1310,28 @@ async function clockEntryTransaction(item) {
   const id = workspace.id;
   const targets = item.clock ? [item] : [...runningClocks(), item];
   for (const entry of targets) if (dirty(tabs.get(entry.path)) || tabs.get(entry.path)?.saving) { notify('Wait for edits to save before changing clocks.'); return; }
-  for (const entry of targets) {
-    if (workspace.id !== id) return;
-    const note = await call('Read', { id, path: entry.path });
-    const heading = note.headings.find(h => h.line === entry.line);
-    if (!heading || heading.title !== entry.title) { await refresh(); notify('Task changed. Try again.'); return; }
-    const updated = await call('Edit', { source: note.source, line: entry.line, operation: entry.clock ? 'clock-out' : 'clock-in' });
-    await call('Save', { id, path: entry.path, revision: note.revision, source: updated });
-  }
-  await refresh();
+  try {
+    await actionHistory.perform(item.clock ? 'Stop clock' : 'Start clock', async record => {
+      // Stage the edits before writing. Edit bottom-up so an inserted clock
+      // drawer cannot shift the line of another target in the same note.
+      const notes = new Map();
+      for (const entry of targets.sort((a,b) => b.line - a.line)) {
+        checkActionTarget(id, entry.path);
+        if (!notes.has(entry.path)) {
+          const note = await call('Read', { id, path: entry.path });
+          notes.set(entry.path, { note, source: note.source });
+        }
+        const edit = notes.get(entry.path), heading = edit.note.headings.find(h => h.line === entry.line);
+        if (!heading || heading.title !== entry.title || (entry.revision && entry.revision !== edit.note.revision)) throw new Error('Task changed. Try again.');
+        edit.source = await call('Edit', { source: edit.source, line: entry.line, operation: entry.clock ? 'clock-out' : 'clock-in' });
+      }
+      for (const [path, { note, source }] of notes) {
+        checkActionTarget(id, path);
+        const saved = await call('Save', { id, path, revision: note.revision, source });
+        record(path, note, saved);
+      }
+    });
+  } finally { await refresh(); }
 }
 async function clockHeading() {
   const t = current(); if (!t) return;
@@ -1118,18 +1342,42 @@ async function clockHeading() {
 function renderClocks() {
   const clocks = runningClocks();
   const text = clocks.map(e => `${e.title} · since ${formatTime(e.clock.slice(-6, -1), $('calendar-time-format').value)}`).join(' · ');
-  $('calendar-clock').textContent = text; $('calendar-clock').hidden = !clocks.length;
   for (const t of [...tabs.values(), ...duplicateViews.values()]) { const slot = t.surface?.querySelector('[data-ui="note-clock"]'); if (slot) { slot.textContent = text; slot.hidden = !clocks.length; } }
 }
 async function completeAgendaEntry(item) {
-  if (!item || item.projected || item.stamp.kind === 'completed') return;
+  if (!item || item.projected) return;
+  if (item.stamp.kind === 'completed') {
+    const undo = agendaRepeatUndo.get(item.path);
+    if (undo?.revision === item.revision && undo.line === item.line) await undoAgendaRepeat(undo);
+    return;
+  }
   if (dirty(tabs.get(item.path)) || tabs.get(item.path)?.saving) { notify('Save your edits before completing this task.'); return; }
   const id = workspace.id;
   const note = await call('Read', { id, path: item.path });
   if (note.revision !== item.revision) { await refresh(); notify('This task changed. Please try again.'); return; }
   const source = await call('Edit', { source: note.source, line: item.line, operation: 'complete' });
-  await call('Save', { id, path: item.path, source, revision: item.revision });
-  await refresh(); notify(item.done ? 'Task reopened.' : 'Task completed.');
+  const saved = await saveAction(item.done ? 'Reopen task' : 'Complete task', id, item.path, note, source);
+  const dates = note.headings.find(h => h.line === item.line)?.dates.filter(st => st.repeater && ['scheduled', 'deadline'].includes(st.kind)) || [];
+  const undo = { id, path: item.path, line: item.line, revision: saved.revision, before: note.source, dates };
+  if (!item.done && dates.length) agendaRepeatUndo.set(item.path, undo);
+  else agendaRepeatUndo.delete(item.path);
+  await refresh();
+  if (!item.done && dates.length && workspace.id === id) {
+    notify('Occurrence completed. ');
+    const button = document.createElement('button');
+    button.textContent = 'Undo';
+    button.onclick = run(async event => { event.stopPropagation(); await undoAgendaRepeat(undo); });
+    $('notice').append(button);
+  } else notify(item.done ? 'Task reopened.' : 'Task completed.');
+}
+async function undoAgendaRepeat(undo) {
+  if (undo.id !== workspace.id || agendaRepeatUndo.get(undo.path) !== undo) return;
+  if (dirty(tabs.get(undo.path)) || tabs.get(undo.path)?.saving) { notify('Save your edits before reopening this occurrence.'); return; }
+  const note = await call('Read', { id: undo.id, path: undo.path });
+  if (note.revision !== undo.revision) { notify('Task changed. Try again.'); return; }
+  await saveAction('Reopen occurrence', undo.id, undo.path, note, undo.before);
+  agendaRepeatUndo.delete(undo.path);
+  await refresh(); notify('Occurrence reopened.');
 }
 function renderAgenda() {
   if (updateOccurrences()) renderCalendar();
@@ -1137,10 +1385,11 @@ function renderAgenda() {
   const selectedDay = agendaDate || today();
   $('today-label').textContent = dateLabel(agendaFilter === 'today' ? selectedDay : today());
   document.querySelectorAll('[data-filter]').forEach(b => {
-    const active = b.dataset.filter === agendaFilter && (agendaFilter !== 'today' || selectedDay === today());
+    const active = b.dataset.filter === agendaFilter;
     b.classList.toggle('active', active); b.setAttribute('aria-pressed', String(active));
   });
   $('agenda-count').title = `${$('agenda-count').textContent || 0} open entries today`;
+  compactAgendaRange.value = agendaFilter;
   const now = today(); const groups = new Map();
   const horizon = civil(now); horizon.setDate(horizon.getDate() + 90);
   for (const e of entries.filter(agendaMatches)) {
@@ -1179,14 +1428,24 @@ function monthGrid(year, month) {
     const d = new Date(start); d.setDate(start.getDate() + i); const key = dateKey(d);
     const label = d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
     const items = dayEntries(key);
-    html += `<div data-key="${key}" class="calendar-cell ${d.getMonth() !== month ? 'outside' : ''} ${key === today() ? 'is-today' : ''}" data-drop-date="${key}"><button class="day-number" data-capture="${key}" ${key === today() ? 'aria-current="date"' : ''} aria-label="Create task on ${esc(label)}" title="Create task on ${esc(label)}">${d.getDate()}</button>${items.slice(0, 3).map(monthEntry).join('')}${items.length > 3 ? `<button class="calendar-more" data-day="${key}" aria-label="Show all ${items.length} entries on ${esc(label)}">+${items.length - 3} more</button>` : ''}</div>`;
+    const shown = $('calendar').classList.contains('reading') ? items : items.slice(0, 3);
+    html += `<div data-key="${key}" class="calendar-cell ${d.getMonth() !== month ? 'outside' : ''} ${key === today() ? 'is-today' : ''}" data-drop-date="${key}"><button class="day-number" data-capture="${key}" ${key === today() ? 'aria-current="date"' : ''} aria-label="Create task on ${esc(label)}" title="Create task on ${esc(label)}">${d.getDate()}</button>${shown.map(monthEntry).join('')}${items.length > shown.length ? `<button class="calendar-more" data-day="${key}" aria-label="Show all ${items.length} entries on ${esc(label)}">+${items.length - shown.length} more</button>` : ''}</div>`;
   }
   return html + '</div>';
+}
+function setCalendarGrid(html) {
+  const grid = $('calendar-grid');
+  if (grid.renderedHTML === html) return;
+  patchHTML(grid, html);
+  if (!$('calendar').classList.contains('reading')) return;
+  for (const button of grid.querySelectorAll('button')) button.disabled = workspace.folderRole === 'viewer' || !button.matches('.time-slot, .time-day-header');
+  for (const target of grid.querySelectorAll('[tabindex], a')) target.tabIndex = -1;
 }
 function renderCalendar() {
   if (updateOccurrences()) renderAgenda();
   calendarQuery.update(entries, workspace.key);
   document.querySelectorAll('[data-calendar]').forEach(b => { b.classList.toggle('active', b.dataset.calendar === calendarMode); b.setAttribute('aria-pressed', String(b.dataset.calendar === calendarMode)); });
+  compactCalendarMode.value = calendarMode;
   const y = calendarDate.getFullYear(), m = calendarDate.getMonth();
   const start = new Date(calendarDate), end = new Date(calendarDate);
   if (calendarMode === 'week') { start.setDate(start.getDate() - (start.getDay() + 6) % 7); end.setTime(start.getTime()); end.setDate(end.getDate() + 6); }
@@ -1205,7 +1464,7 @@ function renderCalendar() {
   for (const [id, label] of [['calendar-prev', 'Previous'], ['calendar-next', 'Next']]) {
     $(id).title = `${label} ${calendarMode}`; $(id).setAttribute('aria-label', $(id).title);
   }
-  if (calendarMode === 'month') { patchHTML($('calendar-grid'), monthGrid(y, m)); return; }
+  if (calendarMode === 'month') { setCalendarGrid(monthGrid(y, m)); return; }
   if (calendarMode === 'year') {
     let html = '<div class="year-grid">';
     for (let month = 0; month < 12; month++) {
@@ -1219,9 +1478,9 @@ function renderCalendar() {
       }
       html += '</div></section>';
     }
-    patchHTML($('calendar-grid'), html + '</div>'); return;
+    setCalendarGrid(html + '</div>'); return;
   }
-  patchHTML($('calendar-grid'), timeGrid(start, calendarMode === 'week' ? 7 : 1, entries.filter(calendarMatches), entryColorStyle, e => entryIndices.get(e), $('calendar-time-format').value, localStorage.getItem('orbitalnote-calendar-all-day-collapsed') === 'true'));
+  setCalendarGrid(timeGrid(start, calendarMode === 'week' ? 7 : 1, entries.filter(calendarMatches), entryColorStyle, e => entryIndices.get(e), $('calendar-time-format').value, !$('calendar').classList.contains('reading') && localStorage.getItem('orbitalnote-calendar-all-day-collapsed') === 'true'));
   updateNowLine($('calendar-grid'), $('calendar-time-format').value);
   if (!['day', 'week'].includes(previousMode)) {
     const firstHour = visible.reduce((hour, e) => e.stamp.time && !e.stamp.endDate ? Math.min(hour, Number(e.stamp.time.slice(0, 2)) * 60) : hour, 8 * 60);
@@ -1235,6 +1494,7 @@ function shiftCalendar(delta) {
   renderCalendar();
 }
 async function capture(date = today(), time = '', endTime = '') {
+  if (workspace.folderRole === 'viewer') return;
   const id = workspace.id;
   const rank = path => tabs.has(path) ? [...tabs.keys()].indexOf(path) : recent.includes(path) ? tabs.size + recent.indexOf(path) : 10000;
   const files = workspace.files.filter(f => !f.directory && !isSettingsFile(f.path)).map(f => ({ ...f, label: tabs.has(f.path) ? 'Open' : recent.includes(f.path) ? 'Recent' : '' })).sort((a,b) => rank(a.path) - rank(b.path) || a.path.localeCompare(b.path));
@@ -1258,7 +1518,7 @@ async function capture(date = today(), time = '', endTime = '') {
   const addition = `${separator}${'*'.repeat(level)} ${data.get('title').trim()}${eol}`;
   const source = prefix + addition + note.source.slice(at), line = (prefix + separator).split('\n').length;
   const updatedSource = await call('Edit', { source, line, operation: 'task', value: JSON.stringify(taskValues(data)) });
-  const saved = await call('Save', { id: workspace.id, path, source: updatedSource, revision: note.revision });
+  const saved = await saveAction('Create task', id, path, note, updatedSource);
   const tab = tabs.get(path);
   if (tab) { if (dirty(tab) || tab.saving) tab.conflict = true; else { const updated = tabFrom(saved, tab); tabs.set(path, updated); renderDocumentViews(path); } }
   const previous = recent.indexOf(path); if (previous >= 0) recent.splice(previous, 1); recent.unshift(path);
@@ -1289,6 +1549,23 @@ function applySource(editor, before, after) {
   while (end > start && changedEnd > start && before[end - 1] === after[changedEnd - 1]) { end--; changedEnd--; }
   replaceSelection(editor, after.slice(start, changedEnd), start, end);
 }
+async function toggleEditorTask(path, t, editor, before, line) {
+  const undo = editorRepeatUndo.get(editor);
+  if (undo?.path === path && undo.line === line && undo.after === before && undo.day === today()) {
+    applySource(editor, before, undo.before);
+    editorRepeatUndo.delete(editor);
+    notify('Occurrence reopened.');
+    return;
+  }
+  const after = await call('Edit', { source: before, line, operation: 'complete' });
+  if (!liveDocument(path, t) || t.buffer !== before) return;
+  applySource(editor, before, after);
+  // Repeaters advance planning dates while keeping the heading's TODO state.
+  if (after !== before && before.split('\n')[line - 1] === after.split('\n')[line - 1]) {
+    editorRepeatUndo.set(editor, { path, line, before, after, day: today() });
+    notify('Occurrence completed. Click the task badge again to undo.');
+  } else editorRepeatUndo.delete(editor);
+}
 async function editTaskAtCursor(kindOverride) {
   const t = current(), editor = source, path = active, buffer = t.buffer;
   const line = buffer.slice(0, editor.selectionStart).split('\n').length;
@@ -1299,7 +1576,7 @@ async function editTaskAtCursor(kindOverride) {
   if (heading.state && title.startsWith(heading.state + ' ')) title = title.slice(heading.state.length + 1);
   title = title.replace(/^\[#[^\]]+\]\s+/, '').replace(/\s+:[\w@#%:]+:\s*$/, '');
   const editableStamp = st => st.active && ['event', 'scheduled', 'deadline'].includes(st.kind);
-  const stamp = heading.dates.find(st => editableStamp(st) && st.kind === kindOverride) || heading.dates.find(editableStamp);
+  const stamp = heading.dates.find(st => editableStamp(st) && (!kindOverride || st.kind === kindOverride));
   const data = await taskDialog(dialog, { editing: true, title, path, date: stamp?.date || (kindOverride ? today() : ''), time: stamp?.time || '', endTime: stamp?.endTime || '', repeater: stamp?.repeater || '', kind: kindOverride || stamp?.kind || 'scheduled' });
   if (!data) return;
   if (!liveDocument(path, t) || t.buffer !== buffer) { notify('This heading changed while the task dialog was open. Please try again.'); return; }
@@ -1313,6 +1590,10 @@ async function search() {
   $('search-results').innerHTML = results.map(r => `<button class="search-result" data-open="${esc(r.path)}" data-line="${r.line}"><strong>${esc(r.path)} · line ${r.line}</strong><span>${esc(r.text)}</span></button>`).join('') || empty(query ? 'No results' : 'Search filenames and file contents');
 }
 function renderTags() {
+  const style = document.getElementById('note-tag-colors') || document.head.appendChild(document.createElement('style'));
+  style.id = 'note-tag-colors';
+  style.textContent = ':root{' + Object.entries(tagOverrides()).filter(([,ink]) => tagPalette.some(([,color]) => ink === color))
+    .map(([tag,ink]) => `${tagVariable(tag)}:${ink};`).join('') + '}';
   $('tag-list').innerHTML = tags.map(({ name, count }) => `<div class="tag-row"><button class="tag-button" style="--tag-color:${tagColor(name)}" data-tag="${esc(name)}">#${esc(name)} <small>${count}</small></button><div class="tag-swatches" role="group" aria-label="Color for ${esc(name)}">${tagPalette.map(([label, color]) => `<button class="tag-swatch" style="--swatch:${color}" data-color-name="${esc(name)}" data-color="${color}" title="${label}" aria-label="${label} for ${esc(name)}" aria-pressed="${tagColor(name) === color}"></button>`).join('')}</div></div>`).join('') || empty('No tags');
 }
 function loadRecent() { recent.length = 0; try { const saved = JSON.parse(localStorage.getItem('org-recent-' + workspace.key) || '[]'); if (Array.isArray(saved)) recent.push(...saved.filter(p => typeof p === 'string').slice(0, 30)); } catch { /* UI preferences are disposable. */ } }
@@ -1332,18 +1613,45 @@ async function editorCommand(name) {
     const files = workspace.files.filter(f => !f.directory && !isSettingsFile(f.path));
     const pending = dialog('Insert link', `<label>Existing note<select name="file"><option value="">Choose a note, or enter a URL below…</option>${files.map(f => `<option value="${esc(f.path)}">${esc(f.path)}</option>`).join('')}</select></label><label>URL or internal link<input name="target" required placeholder="https:// or file:relative/path.org"></label>`, 'Insert link');
     const select = $('modal-body').querySelector('select'), input = $('modal-body').querySelector('[name="target"]');
-    select.addEventListener('change', () => {
+    const sectionLabel = document.createElement('label'); sectionLabel.textContent = 'Section';
+    const section = document.createElement('select'); section.dataset.native = 'true'; sectionLabel.append(section);
+    select.closest('label').after(sectionLabel); sectionLabel.hidden = true;
+    select.addEventListener('change', run(async () => {
+      sectionLabel.hidden = true; input.value = '';
       if (!select.value) return;
       const from = path.split('/').slice(0, -1), to = select.value.split('/');
       while (from.length && to.length && from[0] === to[0]) { from.shift(); to.shift(); }
       input.value = 'file:' + [...from.map(() => '..'), ...to.map(encodeURIComponent)].join('/');
-    });
+      const file = select.value, base = input.value;
+      const note = tabs.get(file) || await call('Read',{id:workspace.id,path:file});
+      if (select.value !== file || !section.isConnected) return;
+      section.replaceChildren(new Option('Whole note',''));
+      const titles = new Set(), duplicates = new Set();
+      for (const h of note.headings) { if (titles.has(h.title)) duplicates.add(h.title); titles.add(h.title); }
+      for (const h of note.headings) {
+        const id = h.properties?.CUSTOM_ID;
+        const option = new Option('　'.repeat(Math.min(6,h.level-1)) + h.title,id ? '#'+encodeURIComponent(id) : '*'+encodeURIComponent(h.title));
+        option.disabled = !id && duplicates.has(h.title);
+        section.append(option);
+      }
+      sectionLabel.hidden = !note.headings.length;
+      section.onchange = () => { input.value = base + (section.value ? '::'+section.value : ''); };
+    }));
     const data = await pending; if (!data || active !== path || source !== editor) return;
     extra = data.get('target').trim(); if (!extra) return;
   }
   if (['promote', 'demote', 'todo', 'move-up', 'move-down', 'schedule', 'deadline'].includes(name)) {
     const t = current(), buffer = t.buffer, path = active;
     const line = source.value.slice(0, source.selectionStart).split('\n').length;
+    if (['move-up','move-down'].includes(name) && line < (t.headings[0]?.line ?? Infinity)) {
+      const lines = buffer.split('\n');
+      const neighbor = line - 1 + (name === 'move-up' ? -1 : 1);
+      // Keep a moved file keyword in the preamble and out of drawers/blocks.
+      if (/^\s*#\+[\w-]+:/.test(lines[line-1]) && neighbor >= 0 && neighbor < lines.length && /^(?:\s*#\+[\w-]+:|\s*$)/.test(lines[neighbor])) {
+        source.moveLine(name); return;
+      }
+      return;
+    }
     const changed = await call('Edit', { source: buffer, line, operation: name, value: extra });
     if (active !== path || !liveDocument(path, t) || t.buffer !== buffer) { notify('The buffer changed while the command ran. Please try again.'); return; }
     let start = 0, end = buffer.length, changedEnd = changed.length;
@@ -1367,16 +1675,6 @@ async function fileMetadata() {
   if (active !== path || !liveDocument(path, t) || t.buffer !== buffer) return;
   applySource(editor, buffer, changed);
 }
-async function fileProperty(name) {
-  const t = current(), editor = source, path = active;
-  if (!t || view !== 'document') return;
-  const buffer = t.buffer, doc = await call('Preview', { source: buffer });
-  const data = await dialog(name ? 'Edit file property' : 'Add file property', `<p>Stored in the property drawer at the top of this Org file.</p><label>Property name<input name="name" required pattern="[A-Za-z0-9_@#%+\\-]+" value="${esc(name)}" ${name ? 'readonly' : ''} placeholder="CATEGORY"></label><label>Value<input name="value" value="${esc(doc.properties?.[name] || '')}"></label>${name ? '<label><input type="checkbox" name="remove"> Remove this property</label>' : ''}`, 'Save property');
-  if (!data || active !== path || !liveDocument(path, t) || t.buffer !== buffer) return;
-  const changed = await call('Edit', { source: buffer, operation: 'file-property', value: JSON.stringify({ name: data.get('name'), value: data.get('value'), remove: data.has('remove') }) });
-  if (active !== path || !liveDocument(path, t) || t.buffer !== buffer) return;
-  applySource(editor, buffer, changed);
-}
 async function headingAction(operation) {
   const t = current(), editor = source, path = active;
   if (!t || view !== 'document') { notify('Open a note and select a heading.'); return; }
@@ -1384,25 +1682,41 @@ async function headingAction(operation) {
   const doc = await call('Preview', { source: buffer });
   const heading = doc.headings.filter(h => h.line <= line).at(-1);
   if (!heading) { notify('Place the cursor inside a heading.'); return; }
+  if (operation === 'child') {
+    const title = await askText('Add subheading', `Under ${heading.title}`, '', 'Add heading');
+    if (!title || active !== path || !liveDocument(path,t) || buffer !== t.buffer) return;
+    const { at, level } = taskInsertion(buffer, doc.headings, heading.line);
+    replaceSelection(editor, (buffer[at-1] === '\n' ? '' : '\n') + '*'.repeat(level) + ' ' + title + '\n', at, at);
+    return;
+  }
+  if (operation === 'copy-link') {
+    const id = heading.properties?.CUSTOM_ID;
+    if (!id && doc.headings.filter(h => h.title === heading.title).length > 1) {
+      notify('Several headings have this title. Give this one a Custom ID to link to it.'); return;
+    }
+    const file = path.split('/').pop();
+    const target = `file:${encodeURIComponent(file)}::${id ? '#' : '*'}${encodeURIComponent(id || heading.title)}`;
+    await navigator.clipboard.writeText(`[[${target}][${heading.title.replace(/[[\]\n]/g,' ')}]]`);
+    notify('Section link copied · relative to this note’s folder'); return;
+  }
   let value = '';
   if (operation === 'tags') {
-    const data = await dialog('Heading tags', `<label>Tags<input name="tags" value="${esc(heading.tags.join(' '))}" placeholder="work important"></label><p>Separate tags with spaces. Clear the field to remove heading tags; file tags remain inherited.</p>`, 'Save tags');
+    const fileTags = (doc.fileTags || []).join(' · ');
+    const data = await dialog('Heading tags', `<p class="field-scope">${esc(heading.title)}</p><label>Tags on this heading<input name="tags" value="${esc(heading.tags.join(' '))}" placeholder="work important"></label><p>Separate tags with spaces.</p>${fileTags ? `<p>From this file: ${esc(fileTags)}</p>` : ''}`, 'Save tags');
     if (!data) return; value = data.get('tags');
   } else if (operation === 'property') {
-    const pairs = Object.entries(heading.properties);
-    const dataPromise = dialog('Heading properties', `<p>Choose an existing property or enter a new name. Other properties are preserved.</p><label>Property name<input name="name" list="property-names" required pattern="[A-Za-z0-9_@#%+\\-]+" placeholder="CUSTOM_ID"></label><datalist id="property-names">${pairs.map(([k]) => `<option value="${esc(k)}"></option>`).join('')}</datalist><label>Value<input name="value"></label><label><input type="checkbox" name="remove"> Remove this property</label>${pairs.length ? `<dl>${pairs.map(([k,v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}`, 'Save property');
-    $('modal-body').querySelector('[name="name"]').addEventListener('input', e => {
-      const pair = pairs.find(([k]) => k.toLowerCase() === e.target.value.toLowerCase());
-      $('modal-body').querySelector('[name="value"]').value = pair?.[1] || '';
-    });
-    const data = await dataPromise; if (!data) return;
-    value = JSON.stringify({ name: data.get('name'), value: data.get('value'), remove: data.has('remove') });
+    if (active === path && liveDocument(path,t) && buffer === t.buffer) return editNoteField('', false, heading);
+    return;
+  } else if (operation === 'set-state') {
+    const data = await dialog('Task state', `<p class="field-scope">${esc(heading.title)}</p><label>State<select name="state" data-native><option value="">Regular heading</option>${(doc.workflow || []).map(state => `<option ${state === heading.state ? 'selected' : ''}>${esc(state)}</option>`).join('')}</select></label>`, 'Apply state');
+    if (!data) return; value = data.get('state');
   } else if (operation === 'priority') {
     const existing = buffer.split('\n')[heading.line - 1].match(/\[#([A-Z0-9])\]/)?.[1] || '';
     const data = await dialog('Heading priority', `<label>Priority<select name="priority">${[['','None'],['A','A · High'],['B','B · Normal'],['C','C · Low'], ...(!['','A','B','C'].includes(existing) ? [[existing,existing]] : [])].map(([v,label]) => `<option value="${v}" ${v === existing ? 'selected' : ''}>${label}</option>`).join('')}</select></label>`, 'Save priority');
     if (!data) return; value = data.get('priority');
   }
   if (!liveDocument(path, t) || t.buffer !== buffer) { notify('The heading changed. Please try again.'); return; }
+  if (operation === 'complete' && heading.state) return toggleEditorTask(path, t, editor, buffer, heading.line);
   const changed = await call('Edit', { source: buffer, line: heading.line, operation: operation === 'complete' && !heading.state ? 'todo' : operation, value });
   if (!liveDocument(path, t) || t.buffer !== buffer) return;
   applySource(editor, buffer, changed);
@@ -1437,19 +1751,18 @@ async function insertContent(kind) {
 function showHeadingMenu(anchor = source) {
   if (!current() || view !== 'document') return;
   const actions = [
-    ['Focus on heading', focusHeading],
-    ['Edit task…', () => editTaskAtCursor()], ['Toggle task state', () => headingAction('complete')],
-    ['Clock in / out', clockHeading],
-    ['Edit tags…', () => headingAction('tags')], ['Edit properties…', () => headingAction('property')], ['Set priority…', () => headingAction('priority')],
-    ['Set event date…', () => editTaskAtCursor('event')], ['Schedule…', () => editTaskAtCursor('scheduled')], ['Set deadline…', () => editTaskAtCursor('deadline')],
-    ['Fold / unfold', () => headingFoldCommand('toggle')], ['Promote heading', () => editorCommand('promote')], ['Demote heading', () => editorCommand('demote')],
-    ['Move up', () => editorCommand('move-up')], ['Move down', () => editorCommand('move-down')],
+    ['Properties…', () => headingAction('property'), 'Heading'], ['Tags…', () => headingAction('tags')], ['Add subheading…', () => headingAction('child')],
+    ['Task state…', () => headingAction('set-state'), 'Planning'], ['Schedule work…', () => editTaskAtCursor('scheduled')], ['Set deadline…', () => editTaskAtCursor('deadline')], ['Set event date…', () => editTaskAtCursor('event')],
+    ['More task actions…', () => showActionMenu(anchor,'Task actions',[['Edit task…', () => editTaskAtCursor()],['Set priority…', () => headingAction('priority')],['Clock in / out', clockHeading]])],
+    ['Focus on heading', focusHeading, 'Outline'], ['Copy section link', () => headingAction('copy-link')], ['Fold / unfold', () => headingFoldCommand('toggle')],
+    ['Move section…', () => showActionMenu(anchor,'Move section',[['Move up', () => editorCommand('move-up')],['Move down', () => editorCommand('move-down')],['Promote heading', () => editorCommand('promote')],['Demote heading', () => editorCommand('demote')]])],
   ];
   showActionMenu(anchor, 'Heading actions', actions);
 }
 function showActionMenu(anchor, title, actions) {
   const menu = document.createElement('dialog'); menu.className = 'heading-actions-menu'; menu.setAttribute('aria-label', title);
-  actions.forEach(([label, execute]) => {
+  actions.forEach(([label, execute, section]) => {
+    if (section) { const group = document.createElement('div'); group.className = 'menu-section'; group.textContent = section; menu.append(group); }
     const button = document.createElement('button'); button.type = 'button'; button.textContent = label;
     button.addEventListener('click', run(async () => { menu.close(); await execute(); })); menu.append(button);
   });
@@ -1485,24 +1798,45 @@ function headingFoldCommand(action) {
   source.focus();
 }
 const actionDefinitions = [
-  ...insertionActions.filter(([id]) => !['heading', 'link', 'timestamp'].includes(id)).map(([id, label]) => ['insert-' + id, label, '', () => insertContent(id)]),
-  ['heading-menu', 'Heading actions', '', () => showHeadingMenu()],
-  ['task-toggle', 'Toggle task state', '', () => headingAction('complete')],
-  ['heading-tags', 'Edit heading tags', '', () => headingAction('tags')],
-  ['heading-properties', 'Edit heading properties', '', () => headingAction('property')],
-  ['file-metadata', 'Edit file metadata', 'Mod+Alt+M', fileMetadata],
-  ['heading-priority', 'Set heading priority', '', () => headingAction('priority')],
-  ['clock-task', 'Clock in / out of heading', '', clockHeading],
+  ...insertionActions.filter(([id]) => !['heading', 'link', 'timestamp'].includes(id)).map(([id, label]) => ['insert-' + id, label, '', () => insertContent(id), 'file']),
+  ...[
+    ['file-properties', 'Edit file properties', '', () => editNoteField()],
+    ['file-metadata', 'Edit file metadata', 'Mod+Alt+M', fileMetadata],
+    ['file-source', 'Toggle Org source / formatted editor', '', changePresentation],
+    ['file-new-tab', 'Open file in new tab', '', () => duplicateDocument(active)],
+    ['split-right', 'Split right', '', () => duplicateDocument(active, 'right')],
+    ['split-down', 'Split down', '', () => duplicateDocument(active, 'bottom')],
+    ['file-rename', 'Rename or move file', '', () => fileAction(active, 'rename')],
+    ['file-copy', 'Save a copy of file', '', () => fileAction(active, 'copy')],
+    ['file-delete', 'Delete file', '', () => fileAction(active, 'delete')],
+    ['new-task-at-cursor', 'New task at cursor', '', newTaskAtCursor],
+    ['note-back', 'Go back in note history', '', () => navigateHistory(-1)],
+    ['note-forward', 'Go forward in note history', '', () => navigateHistory(1)],
+    ['show-whole-file', 'Show whole file', '', () => current().surface.querySelector('.focus-exit').click()],
+    ['fold-all', 'Fold all headings', '', () => headingFoldCommand('fold-all')],
+    ['unfold-all', 'Unfold all headings', '', () => headingFoldCommand('unfold-all')],
+  ].map(action => [...action, 'file']),
+  ...[
+    ['heading-menu', 'Heading actions', () => showHeadingMenu()],
+    ['task-toggle', 'Toggle task state', () => headingAction('complete')],
+    ['heading-state', 'Set task state', () => headingAction('set-state')],
+    ['heading-child', 'Add subheading', () => headingAction('child')],
+    ['heading-tags', 'Edit heading tags', () => headingAction('tags')],
+    ['heading-properties', 'Edit heading properties', () => headingAction('property')],
+    ['heading-priority', 'Set heading priority', () => headingAction('priority')],
+    ['heading-event', 'Set event date', () => editTaskAtCursor('event')],
+    ['heading-focus', 'Focus on heading', focusHeading],
+    ['heading-link', 'Copy section link', () => headingAction('copy-link')],
+    ['clock-task', 'Clock in / out of heading', clockHeading],
+    ['fold-toggle', 'Toggle heading folding', () => headingFoldCommand('toggle')],
+    ['fold', 'Collapse current heading', () => headingFoldCommand('fold')],
+    ['unfold', 'Expand current heading', () => headingFoldCommand('unfold')],
+  ].map(([id,label,execute]) => [id, label, '', execute, 'heading']),
   ['settings', 'Settings', 'Mod+,', () => setView('settings')],
   ['commands', 'Run command', 'Mod+P', () => openPalette('commands')],
   ['files', 'Find file by name', 'Mod+O', () => openPalette('files')],
   ['jump-heading', 'Jump to heading', 'Mod+Shift+O', openHeadingPalette],
   ['close-tab', 'Close focused tab', 'Mod+W', closeActiveTab],
-  ['fold-toggle', 'Toggle heading folding', '', () => headingFoldCommand('toggle')],
-  ['fold', 'Collapse current heading', '', () => headingFoldCommand('fold')],
-  ['unfold', 'Expand current heading', '', () => headingFoldCommand('unfold')],
-  ['fold-all', 'Fold all headings', '', () => headingFoldCommand('fold-all')],
-  ['unfold-all', 'Unfold all headings', '', () => headingFoldCommand('unfold-all')],
   ['left-sidebar', 'Toggle left sidebar', 'Mod+Shift+L', () => toggleSidebar('left')],
   ['hide-ribbon', 'Hide app ribbon (toggle)', '', () => { localStorage.setItem('orbitalnote-hide-ribbon', String(localStorage.getItem('orbitalnote-hide-ribbon') !== 'true')); updateSidebars(); }],
   ['right-sidebar', 'Toggle right sidebar', 'Mod+Shift+R', () => toggleSidebar('right')],
@@ -1514,8 +1848,8 @@ const actionDefinitions = [
     ['todo', 'Edit task at heading', 'Alt+T'], ['checkbox', 'Toggle checkbox', ''],
     ['timestamp', 'Insert timestamp', ''], ['schedule', 'Schedule heading', ''], ['deadline', 'Set deadline', ''], ['link', 'Insert link', ''],
     ['indent', 'Indent line', 'Tab'], ['outdent', 'Outdent line', 'Shift+Tab'],
-  ].map(([id, label, key]) => [id, label, key, () => editorCommand(id), 'editor']),
-  ['undo', 'Undo edit', 'Mod+Z', () => source?.undo(), 'editor'],
+  ].map(([id, label, key]) => [id, label, key, () => editorCommand(id), ['promote','demote','move-up','move-down','todo','schedule','deadline'].includes(id) ? 'heading' : 'editor']),
+  ['undo', 'Undo edit', 'Mod+Z', () => replayAction('undo'), 'history'],
   ['follow-link', 'Open link at cursor', 'Mod+Enter', () => {
     const target = source?.linkAtCursor();
     if (target) return followNoteLink(target);
@@ -1523,9 +1857,9 @@ const actionDefinitions = [
   }, 'editor'],
   ['find-note', 'Find in note', 'Mod+F', () => { if (view === 'document') { if (mode !== 'edit') setMode('edit'); source?.openSearch(); } }],
   ['replace-note', 'Find and replace in note', 'Mod+Alt+F', () => { if (view === 'document') { if (mode !== 'edit') setMode('edit'); source?.openSearch(true); } }],
-  ['redo', 'Redo edit', 'Mod+Shift+Z', () => source?.redo(), 'editor'],
+  ['redo', 'Redo edit', 'Mod+Shift+Z', () => replayAction('redo'), 'history'],
   ['preview', 'Preview document', '', () => setMode('preview')], ['edit', 'Edit source', '', () => setMode('edit')],
-  ['toggle-editor-source', 'Toggle editor / source', 'Mod+E', () => { if (view === 'document') setMode(mode === 'edit' ? 'preview' : 'edit'); else if (view === 'agenda') $('agenda-minimal').click(); }],
+  ['toggle-editor-source', 'Toggle editor / source', 'Mod+E', () => { if (view === 'document') setMode(mode === 'edit' ? 'preview' : 'edit'); else if (view === 'agenda') $('agenda-minimal').click(); else if (view === 'calendar') $('calendar-reading').click(); }],
   ['zoom-in', 'Zoom in', 'Mod+=', () => zoomNative(1)], ['zoom-out', 'Zoom out', 'Mod+-', () => zoomNative(-1)], ['zoom-reset', 'Actual size', 'Mod+0', () => zoomNative(0)],
   ...Array.from({ length: 9 }, (_, i) => [`tab-${i + 1}`, `Select tab ${i + 1}`, `Mod+${i + 1}`, () => { const id = layout.focusedGroup().tabs[i]; if (id) layout.select(id); }]),
 ].map(([id, label, key, execute, scope = 'app']) => ({ id, label, key, execute, scope }));
@@ -1565,9 +1899,19 @@ async function openHeadingPalette() {
   openPalette('headings');
 }
 function openPalette(kind) { paletteKind = kind; $('palette-new-tab-hint').hidden = kind !== 'files'; $('palette-input').value = ''; $('palette-input').placeholder = kind === 'files' ? 'Open a file…' : kind === 'headings' ? 'Jump to heading…' : 'Find a command…'; $('palette').showModal(); $('palette-input').focus(); renderPalette(); }
+function commandAvailable(action, heading) {
+  if (action.scope === 'history') return !!workspace.id && workspace.folderRole !== 'viewer';
+  if (action.scope === 'app') return true;
+  if (!current()) return false;
+  if (action.scope === 'heading') return !!heading;
+  if (action.id === 'show-whole-file') return !!current().focusTitle;
+  if (action.id === 'note-back' || action.id === 'note-forward') return !$(action.id).disabled;
+  return true;
+}
 function renderPalette() {
   const q = $('palette-input').value.toLowerCase().trim();
-  const items = paletteKind === 'files' ? workspace.files.filter(f => !f.directory).sort((a, b) => (recent.indexOf(a.path) < 0 ? 999 : recent.indexOf(a.path)) - (recent.indexOf(b.path) < 0 ? 999 : recent.indexOf(b.path))).map(f => [f.path, recent.includes(f.path) ? 'Recent' : '', () => openLinkedNote(f.path, undefined, active)]) : actionDefinitions.map(d => [d.label, shortcuts.binding(d.id) ? shortcuts.label(d.id) : '', d.execute]);
+  const heading = paletteKind === 'commands' && source?.focusHeadingRange();
+  const items = paletteKind === 'files' ? workspace.files.filter(f => !f.directory).sort((a, b) => (recent.indexOf(a.path) < 0 ? 999 : recent.indexOf(a.path)) - (recent.indexOf(b.path) < 0 ? 999 : recent.indexOf(b.path))).map(f => [f.path, recent.includes(f.path) ? 'Recent' : '', () => openLinkedNote(f.path, undefined, active)]) : actionDefinitions.filter(d => commandAvailable(d, heading)).map(d => [d.label, shortcuts.binding(d.id) ? shortcuts.label(d.id) : '', d.execute]);
   paletteItems = (paletteKind === 'headings' ? headingPaletteItems : items).filter(item => fuzzy(item[0] + (paletteKind === 'headings' ? ' ' + item[1] : ''), q)); paletteSelection = 0; drawPalette();
 }
 function drawPalette() { $('palette-results').innerHTML = paletteItems.map((item, i) => `<button data-command-index="${i}" class="${i === paletteSelection ? 'selected' : ''}">${esc(item[0])}<kbd>${esc(item[1])}</kbd></button>`).join('') || '<p class="empty">No matches</p>'; }
@@ -1592,8 +1936,14 @@ document.addEventListener('click', run(async e => {
     return;
   }
   const b = e.target.closest('button, [data-month], [data-open]'); if (!b) return;
-  if (b.dataset.fileProperty !== undefined) return fileProperty(b.dataset.fileProperty);
-  if (b.dataset.fileMetadata !== undefined) return fileMetadata();
+  if (b.dataset.sidebarField !== undefined) {
+    return editNoteField(b.dataset.sidebarField,b.dataset.keyword === 'true');
+  }
+  if (b.dataset.noteField !== undefined) {
+    activateTab(b.closest('[data-view-id]').dataset.viewId);
+    if (b.dataset.noteField) return editDisplayedValue(b,b.dataset.noteField,b.dataset.keyword === 'true',current());
+    return editNoteField(b.dataset.noteField, b.dataset.keyword === 'true');
+  }
   if (b.dataset.colorName !== undefined) {
     const key = 'org-tag-colors-' + workspace.key;
     let colors; try { colors = JSON.parse(localStorage.getItem(key) || '{}'); } catch {}
@@ -1648,7 +1998,7 @@ listen('new-folder', 'click', createFolder);
 listen('menu', 'click', () => toggleSidebar('left'));
 listen('sidebar-close', 'click', () => { toggleSidebar('left'); $('menu').focus(); });
 listen('context-toggle', 'click', () => toggleSidebar('right'));
-listen('panel-scrim', 'click', () => { closeMobileSidebars(); $('menu').focus(); });
+listen('panel-scrim', 'click', () => { const trigger = mobileRightOpen ? 'context-toggle' : 'menu'; closeMobileSidebars(); $(trigger).focus(); });
 listen('notice', 'click', () => notify(''));
 listen('quick-open', 'click', () => openPalette('files')); listen('palette-button', 'click', () => openPalette('commands'));
 listen('palette-input', 'input', renderPalette);
@@ -1660,6 +2010,17 @@ listen('agenda-minimal', 'click', () => {
   $('agenda-minimal').innerHTML = icon(enabled ? 'pencil' : 'book');
   $('capture').disabled = enabled;
   (enabled ? $('agenda-minimal') : $('capture')).focus({ preventScroll: true });
+});
+listen('calendar-reading', 'click', () => {
+  const enabled = $('calendar').classList.toggle('reading');
+  const toggle = $('calendar-reading'), label = enabled ? 'Exit calendar reading mode' : 'Enter calendar reading mode';
+  toggle.title = label; toggle.setAttribute('aria-label', label);
+  toggle.setAttribute('aria-pressed', String(enabled)); toggle.innerHTML = icon(enabled ? 'pencil' : 'book');
+  $('calendar-capture').disabled = enabled;
+  if (enabled) $('calendar-query-builder').querySelector('[data-query-close]').click();
+  $('calendar-grid').renderedHTML = null;
+  renderCalendar();
+  toggle.focus({preventScroll:true});
 });
 function updateCalendarOverflow() {
   const grid = $('calendar-grid'), hint = document.querySelector('.calendar-scroll-hint');
@@ -1730,7 +2091,8 @@ document.addEventListener('keydown', run(async e => {
     e.preventDefault(); e.stopImmediatePropagation(); await capture(); return;
   }
   const editing = source && current()?.mode === 'edit' && !e.target.closest('button') && (e.target === source || source.contains(e.target));
-  if (action && (action.scope !== 'editor' || editing)) {
+  if (action?.scope === 'history' && !editing && (e.target.closest('input,textarea,select,[contenteditable="true"]') || (view === 'document' && mode === 'edit'))) return;
+  if (action && commandAvailable(action, action.scope === 'heading' && source?.focusHeadingRange()) && (action.scope !== 'editor' || editing)) {
     e.preventDefault(); e.stopImmediatePropagation(); await action.execute();
   } else if (e.key === 'Escape' && (mobileLeftOpen || mobileRightOpen)) {
     const trigger = mobileRightOpen ? 'context-toggle' : 'menu'; closeMobileSidebars(); $(trigger).focus();
@@ -1806,7 +2168,14 @@ $('calendar-grid').addEventListener('dragstart', e => {
 async function moveCalendarEntry(item, value) {
   if (item.projected) return;
   if (dirty(tabs.get(item.path)) || tabs.get(item.path)?.saving) { notify('Save your edits before moving this event.'); return; }
-  await call('Reschedule', { id: workspace.id, path: item.path, revision: item.revision, start: item.stamp.start, end: item.stamp.end, value: typeof value === 'string' ? value : JSON.stringify(value) });
+  const id = workspace.id, path = item.path;
+  await actionHistory.perform('Reschedule task', async record => {
+    checkActionTarget(id, path);
+    const before = await call('Read', { id, path });
+    if (before.revision !== item.revision) throw new Error('Task changed. Try again.');
+    const saved = await call('Reschedule', { id, path, revision: item.revision, start: item.stamp.start, end: item.stamp.end, value: typeof value === 'string' ? value : JSON.stringify(value) });
+    record(path, before, saved);
+  });
   await refresh();
 }
 bindCalendarGestures($('calendar-grid'), {
@@ -1843,6 +2212,7 @@ async function restoreLayout() {
   }
   if (!layout.tabs.size) setView(workspace.id ? 'agenda' : 'welcome');
   restoringLayout = false; layout.changed();
+  if (window.OrbitalNoteAndroid) await setNativeTheme(document.documentElement.dataset.theme === 'dark');
 }
 const workspaceSettings = setupWorkspaceSettings($('workspace-settings-sync'), { workspace: () => workspace, call, colorsChanged: () => { renderTags(); renderAgenda(); renderCalendar(); } });
 const settingsPage = $('settings');

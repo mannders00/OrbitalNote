@@ -11,6 +11,18 @@ import "C"
 
 import "github.com/wailsapp/wails/v3/pkg/application"
 
+func (h *Host) SetMergedTitlebar(merged bool) {
+	state := application.ButtonEnabled
+	if merged {
+		state = application.ButtonHidden
+	}
+	application.InvokeSync(func() {
+		h.window.SetCloseButtonState(state)
+		h.window.SetMinimiseButtonState(state)
+		h.window.SetMaximiseButtonState(state)
+	})
+}
+
 // Wails' default macOS zoom uses magnification, which pans a larger canvas.
 // Keep the standard menu and shortcuts, but use WebKit's reflowing page zoom.
 func configureZoom(a *application.App) {

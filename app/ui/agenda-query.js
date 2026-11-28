@@ -22,7 +22,7 @@ export function matchesAgendaQuery(entry, { rules = [], mode = 'all' }) {
 
 export function createAgendaQuery(root, changed, context) {
   let rules = [], entries = [], workspaceKey, views = [], active = '';
-  root.innerHTML = `<select data-saved-view aria-label="Saved agenda view"><option value="">Default view</option></select><details class="agenda-query-builder"><summary aria-haspopup="dialog" aria-expanded="false">${icon('sliders')}Filters<span data-rule-count></span></summary></details><div class="query-popup" role="dialog" aria-label="Agenda filters" hidden>
+  root.innerHTML = `<select data-saved-view aria-label="Saved agenda view"><option value="">Default view</option></select><details class="agenda-query-builder"><summary aria-haspopup="dialog" aria-expanded="false">${icon('sliders')}<span class="filter-caption">Filters</span><span data-rule-count></span></summary></details><div class="query-popup" role="dialog" aria-label="Agenda filters" hidden>
     <div class="query-header"><strong>Filter agenda</strong><button type="button" class="icon-button" data-query-close aria-label="Close filters" title="Close filters">${icon('close')}</button></div>
     <div class="query-body"><label class="query-match">Match <select data-query-mode aria-label="Combine query filters"><option value="all">all filters</option><option value="any">any filter</option></select></label>
     <div class="query-active" hidden><div class="query-active-heading"><span class="query-section-label">Active filters</span><button type="button" data-query-clear>Clear all</button></div><div class="query-chips" aria-label="Active agenda filters"></div></div>
@@ -67,9 +67,13 @@ export function createAgendaQuery(root, changed, context) {
     operator.innerHTML = operators(field.value).map(([value, label]) => `<option value="${value}">${label}</option>`).join(''); choices();
   }
   function render() {
+    const query = context.read();
+    const filtered = Boolean(active || rules.length || query.text || query.kind);
     find('[data-rule-count]').textContent = rules.length || '';
-    summary.dataset.active = String(!!rules.length);
-    summary.setAttribute('aria-label', rules.length ? `Filters, ${rules.length} active` : 'Filters');
+    summary.dataset.active = String(filtered);
+    const filterLabel = rules.length ? `Filters, ${rules.length} active` : filtered ? 'Filters active' : 'Filters';
+    summary.setAttribute('aria-label', active ? `${filterLabel}: ${active}` : filterLabel);
+    summary.title = summary.getAttribute('aria-label');
     patchHTML(find('.query-chips'), rules.map((rule, i) => {
       const label = `${fields[rule.field]} ${operators(rule.field).find(([op]) => op === rule.operator)[1]} ${rule.field === 'type' ? kinds[rule.value] || rule.value : rule.value}`;
       return `<button type="button" data-remove-rule="${i}" aria-label="Remove filter: ${esc(label)}"><span>${esc(label)}</span>${icon('close')}</button>`;
@@ -82,8 +86,7 @@ export function createAgendaQuery(root, changed, context) {
     patchHTML(quickSelect, savedSelect.innerHTML); quickSelect.value = active;
     for (const select of [savedSelect, quickSelect, find('[data-query-mode]')]) select.dispatchEvent(new Event('picker-sync'));
     find('[data-delete-view]').hidden = !active;
-    const query = context.read();
-    reset.hidden = !active && !rules.length && !query.text && !query.kind;
+    reset.hidden = !filtered;
     const shortcut = quickSelect.nextElementSibling;
     if (shortcut?.classList.contains('task-file-picker')) shortcut.hidden = !active && !rules.length && !query.kind;
     const signature = JSON.stringify(views);

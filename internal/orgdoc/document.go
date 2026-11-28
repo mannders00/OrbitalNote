@@ -30,6 +30,7 @@ type Link struct {
 	Line   int    `json:"line"`
 }
 type Document struct {
+	Workflow   []string          `json:"workflow"`
 	Metadata   map[string]string `json:"metadata"`
 	Properties map[string]string `json:"properties"`
 	FileTags   []string          `json:"fileTags"`
@@ -78,6 +79,9 @@ func Parse(source string) Document {
 	}
 	c := config()
 	ast := c.Parse(strings.NewReader(source), "")
+	for _, keyword := range strings.Fields(strings.ReplaceAll(ast.Get("TODO"), "|", " ")) {
+		d.Workflow = append(d.Workflow, strings.SplitN(keyword, "(", 2)[0])
+	}
 	// Use the mature parser for heading semantics; use source scanning only for
 	// coordinates and metadata absent from the AST. Never serialize AST to disk.
 	var heads []*org.Headline

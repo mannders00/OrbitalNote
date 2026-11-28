@@ -88,6 +88,28 @@ func editFileMetadata(source, value string) (string, error) {
 		if strings.Contains(source, "\r\n") {
 			eol = "\r\n"
 		}
+		// Editing an existing, misplaced title also puts it at the head of
+		// the keyword area. Never reorder a file merely by opening it.
+		insertion := filePropertyStart(source)
+		if strings.HasPrefix(strings.ToUpper(source[insertion:]), ":PROPERTIES:") {
+			closed := false
+			for _, line := range strings.SplitAfter(source[insertion:], "\n") {
+				insertion += len(line)
+				if strings.EqualFold(strings.TrimSpace(line), ":END:") {
+					closed = true
+					break
+				}
+			}
+			if !closed {
+				return "", errors.New("unclosed file property drawer")
+			}
+		}
+		if name == "TITLE" && len(matches) > 0 && matches[0].start > insertion && value != "" {
+			for i := len(matches) - 1; i >= 0; i-- {
+				source = source[:matches[i].start] + source[matches[i].end:]
+			}
+			matches = nil
+		}
 		if len(matches) > 0 {
 			for i := len(matches) - 1; i >= 0; i-- {
 				field := matches[i]
@@ -105,19 +127,14 @@ func editFileMetadata(source, value string) (string, error) {
 				source = source[:field.start] + replacement + source[field.end:]
 			}
 		} else if value != "" {
-			at := filePropertyStart(source)
-			// Keywords follow a file-level property drawer, never precede it.
-			if strings.HasPrefix(strings.ToUpper(source[at:]), ":PROPERTIES:") {
-				closed := false
-				for _, line := range strings.SplitAfter(source[at:], "\n") {
-					at += len(line)
-					if strings.EqualFold(strings.TrimSpace(line), ":END:") {
-						closed = true
-						break
+			at := insertion
+			// A later addition (tags, author, etc.) must not push the title
+			// down. Preserve existing keywords and comments in their own order.
+			if name != "TITLE" {
+				for _, field := range fileKeywords(source) {
+					if field.name == "TITLE" && field.end > at {
+						at = field.end
 					}
-				}
-				if !closed {
-					return "", errors.New("unclosed file property drawer")
 				}
 			}
 			prefix := ""

@@ -84,8 +84,8 @@ try {
     assert.equal(await note.locator('[data-ui="source"]').evaluate(el => el.value), edited, 'Theme changes and reading mode preserve edited Org source');
   }
   for (const side of ['left', 'right']) {
-    if (side === 'right' && !(await note.locator('.ui-context').isVisible())) await page.locator('#context-toggle').click();
-    const handle = side === 'left' ? page.locator('#sidebar .sidebar-resizer') : note.locator('.sidebar-resizer');
+    if (side === 'right' && !(await page.locator('.ui-context').isVisible())) await page.locator('#context-toggle').click();
+    const handle = side === 'left' ? page.locator('#sidebar .sidebar-resizer') : page.locator('#context .sidebar-resizer');
     const bounds = await handle.boundingBox(); assert.ok(bounds);
     await page.mouse.move(bounds.x + 3, bounds.y + 100); await page.mouse.down();
     await page.mouse.move(bounds.x + (side === 'left' ? 60 : -60), bounds.y + 100); await page.mouse.up();

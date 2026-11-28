@@ -51,10 +51,11 @@ export function createDocumentView(surface, editor) {
     const metadata = editor.metadataRanges();
     for (const details of preview.querySelectorAll('details')) {
       const summary = details.querySelector(':scope > summary');
-      if (summary?.textContent !== 'Properties') continue;
+      if (!['Properties','Activity'].includes(summary?.textContent)) continue;
       const heading = details.closest('[class^="outline-text-"]')?.previousElementSibling;
       const owner = heading?.dataset.sourceHeading === undefined ? -1 : Number(heading.dataset.sourceHeading);
-      const ranges = metadata.filter(range => range.headingStart === owner && ['PROPERTIES', 'LOGBOOK', 'HISTORY'].includes(range.kind));
+      const kinds = summary.textContent === 'Properties' ? ['PROPERTIES'] : ['LOGBOOK','HISTORY'];
+      const ranges = metadata.filter(range => range.headingStart === owner && kinds.includes(range.kind));
       if (!ranges.length) continue;
       details.open = ranges.some(range => !range.folded);
       summary.onclick = event => {
@@ -181,7 +182,9 @@ export function createDocumentView(surface, editor) {
     capture(currentMode) {
       if (currentMode === 'edit') {
         if (sourceReturn && sourceReturn.source === editor.value && sourceReturn.folds === foldSignature() && Math.abs(sourceReturn.scroll - editor.scrollTop) < 1) return sourceReturn.anchor;
-        return editor.captureViewport();
+        const anchor = editor.captureViewport();
+        if (editor.scrollTop < 1 && anchor) return { ...anchor, previewScroll: 0, previewSource: editor.value };
+        return anchor;
       }
       if (restored && restored.source === source && Math.abs(restored.scroll - preview.scrollTop) < 1) return restored.anchor;
       const y = preview.getBoundingClientRect().top + Math.min(24, preview.clientHeight / 4);

@@ -64,6 +64,30 @@ export function lineRange(editor) {
 }
 export function command(editor, name, extra = '') {
   const { start, end, text } = lineRange(editor);
+  if ((name === 'indent' || name === 'outdent') && !text.includes('\n') && editor.isTableRow?.()) {
+    const lines = editor.value.split('\n');
+    const current = editor.value.slice(0,start).split('\n').length - 1;
+    let first = current, last = current;
+    while (first > 0 && /^\s*\|/.test(lines[first-1])) first--;
+    while (last+1 < lines.length && /^\s*\|/.test(lines[last+1])) last++;
+    const cells = [];
+    let at = start;
+    for (let i = first; i < current; i++) at -= lines[i].length+1;
+    for (const row of lines.slice(first,last+1)) {
+      if (!/^\s*\|[-+|]+\s*$/.test(row)) {
+        for (const match of row.matchAll(/\|([^|]*)(?=\||$)/g)) {
+          if (match.index + 1 === row.trimEnd().length) break;
+          const content = match[1], left = at + match.index + 1 + (content.match(/^ */)[0].length);
+          cells.push({start:at+match.index, left, right:left+content.trim().length});
+        }
+      }
+      at += row.length+1;
+    }
+    const index = cells.findLastIndex(cell => cell.start <= editor.selectionStart);
+    const cell = cells[index + (name === 'indent' ? 1 : -1)];
+    if (cell) editor.setSelectionRange(cell.left,cell.right);
+    return;
+  }
   if (name === 'heading') return replaceSelection(editor, '\n* ', end, end);
   if (name === 'promote' || name === 'demote') {
     if (!/^\*+ /.test(text)) return;

@@ -4,6 +4,27 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$PWD"
 export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
+if [ "${1:-}" = "--install" ]; then
+  adb="$ANDROID_HOME/platform-tools/adb"
+  device="${DEVICE_ID:-}"
+  if [ -z "$device" ]; then
+    phones=()
+    while read -r serial state rest; do
+      case "$serial" in ''|List|emulator-*) continue ;; esac
+      if [ "$state" = device ]; then phones+=("$serial"); fi
+    done < <("$adb" devices)
+    case "${#phones[@]}" in
+      1) device="${phones[0]}" ;;
+      0) "$adb" devices -l; echo "Connect and unlock your phone, accept Allow USB debugging, then run again." >&2; exit 1 ;;
+      *) "$adb" devices -l; echo "Multiple phones connected. Set DEVICE_ID to the target serial." >&2; exit 1 ;;
+    esac
+  fi
+  if [ "${ANDROID_BUILD_TYPE:-debug}" = debug ] && [ -z "${ANDROID_VERSION_CODE:-}" ]; then
+    installed=$("$adb" -s "$device" shell dumpsys package com.orbitalnote.preview |
+      awk '/^[[:space:]]*versionCode=[0-9]+/ && !seen++ {sub(/.*versionCode=/,""); print $1}')
+    export ANDROID_VERSION_CODE="${installed:-1}"
+  fi
+fi
 if [ -z "${JAVA_HOME:-}" ] && [ -d "/Applications/Android Studio.app/Contents/jbr/Contents/Home" ]; then
   export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 fi
@@ -76,9 +97,6 @@ fi
 echo "Ready: $apk"
 
 if [ "${1:-}" = "--install" ]; then
-  adb="$ANDROID_HOME/platform-tools/adb"
-  device="${DEVICE_ID:-$($adb devices | awk 'NR > 1 && $2 == "device" && $1 !~ /^emulator-/ {print $1; exit}')}"
-  if [ -z "$device" ]; then echo "Connect a phone and authorize USB debugging, then run again." >&2; exit 1; fi
   # Replace the APK in place: do not uninstall or erase the test notebook.
   "$adb" -s "$device" install -r "$apk"
   "$adb" -s "$device" shell am start -n com.orbitalnote.preview/com.wails.app.OrbitalNoteActivity

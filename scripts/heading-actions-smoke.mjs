@@ -21,14 +21,15 @@ try {
     await heading.getByRole('button', { name: 'Heading actions', exact: true }).click();
     await page.getByRole('dialog', { name: 'Heading actions' }).getByRole('button', { name: label, exact: true }).click();
   };
-  await menu('Edit tags…'); await page.locator('#modal [name="tags"]').fill('research urgent'); await page.locator('#modal [name="tags"]').press('Enter');
+  await menu('Tags…'); await page.locator('#modal [name="tags"]').fill('research urgent'); await page.locator('#modal [name="tags"]').press('Enter');
   await page.waitForFunction(() => document.querySelector('#source').value.includes(':research:urgent:'));
-  await menu('Edit properties…'); await page.locator('#modal [name="name"]').fill('OWNER');
+  await menu('Properties…'); await page.getByRole('option', { name: 'Owner · Morgan' }).click();
   assert.equal(await page.locator('#modal [name="value"]').inputValue(), 'Morgan');
   await page.locator('#modal [name="value"]').fill('Taylor'); await page.locator('#modal [name="value"]').press('Enter');
   await page.waitForFunction(() => document.querySelector('#source').value.includes(':OWNER: Taylor'));
   assert.match(await editor.evaluate(el => el.value), /:ID: preserve-me\n:OWNER: Taylor\n:END:\nBody stays untouched/);
-  await menu('Set priority…'); await page.locator('#modal [name="priority"]').selectOption('A'); await page.locator('#modal-submit').click();
+  await menu('More task actions…'); await page.getByRole('button', { name: 'Set priority…' }).click();
+  await page.getByRole('option', { name: 'A · High' }).click(); await page.locator('#modal-submit').click();
   await page.waitForFunction(() => document.querySelector('#source').value.includes('[#A]'));
   await note.locator('.ui-preview-toggle').click();
   await note.locator('.ui-preview .task-state').click();
@@ -38,7 +39,7 @@ try {
   await page.locator('#tree [data-open="heading-menu-smoke.org"]').hover();
   await page.getByRole('button', { name: 'Actions for file heading-menu-smoke.org', exact: true }).click();
   const fileMenu = page.getByRole('dialog', { name: 'File actions' });
-  assert.equal(await fileMenu.getByRole('button').count(), 3);
+  assert.equal(await fileMenu.getByRole('button', { name: 'Rename or move…' }).count(), 1);
   await page.keyboard.press('Escape');
   // A separate disposable, unopened file exercises manager rename and delete.
   const temp = 'manager-' + Date.now() + '.org';
@@ -48,7 +49,7 @@ try {
   await page.getByRole('button', { name: `Actions for file ${temp}`, exact: true }).click();
   await page.getByRole('dialog', { name: 'File actions' }).getByRole('button', { name: 'Rename or move…', exact: true }).click();
   const renamed = temp.replace('.org', '-renamed.org');
-  await page.locator('#modal [name="value"]').fill(renamed); await page.locator('#modal [name="value"]').press('Enter');
+  await page.locator('#modal [name="name"]').fill(renamed); await page.locator('#modal [name="name"]').press('Enter');
   await page.locator(`#tree [data-open="${renamed}"]`).waitFor();
   await page.locator(`#tree [data-open="${renamed}"]`).hover();
   await page.getByRole('button', { name: `Actions for file ${renamed}`, exact: true }).click();
@@ -60,7 +61,7 @@ try {
   await page.locator(`#tree details[data-path="${folder}"] > summary`).hover();
   await page.locator(`#tree [data-folder="${folder}"]`).click();
   await page.getByRole('dialog', { name: 'Folder actions' }).getByRole('button', { name: 'Rename or move…', exact: true }).click();
-  await page.locator('#modal [name="value"]').fill(moved); await page.locator('#modal [name="value"]').press('Enter');
+  await page.locator('#modal [name="name"]').fill(moved); await page.locator('#modal [name="name"]').press('Enter');
   await page.locator(`#tree details[data-path="${moved}"] > summary`).hover();
   await page.locator(`#tree [data-folder="${moved}"]`).click();
   await page.getByRole('dialog', { name: 'Folder actions' }).getByRole('button', { name: 'Delete empty folder…', exact: true }).click();

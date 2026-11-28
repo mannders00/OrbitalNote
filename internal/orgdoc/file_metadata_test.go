@@ -14,7 +14,7 @@ func TestGuidedFileMetadata(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.HasPrefix(got, prefix) || !strings.HasSuffix(got, body) || !strings.Contains(got, "#+FILETAGS: :work:research:"+eol) || !strings.Contains(got, "#+OPTIONS: toc:nil"+eol) {
+		if !strings.HasPrefix(got, prefix+"#+TITLE: New"+eol) || !strings.HasSuffix(got, body) || !strings.Contains(got, "#+FILETAGS: :work:research:"+eol) || !strings.Contains(got, "#+OPTIONS: toc:nil"+eol) {
 			t.Fatalf("source damaged: %q", got)
 		}
 		doc := Parse(got)

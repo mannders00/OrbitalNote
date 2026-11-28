@@ -56,11 +56,21 @@ export function timeGrid(start, days, entries, colorStyle, indexOf = entry => en
   const task = (entry, cls) => `<div role="group" tabindex="0" aria-label="Open task: ${esc(calendarEventLabel(entry, format))}" class="${cls} ${esc(entry.stamp.kind)} ${entry.done ? 'completed' : ''} ${entry.clock ? 'is-clocked' : ''}" ${colorStyle(entry)} draggable="false" data-entry="${indexOf(entry)}" data-open="${esc(entry.path)}" data-line="${entry.line}" title="${esc(calendarEventLabel(entry, format))}">${calendarEventHTML(entry, format)}</div>`;
   const firstDate = dateKey(dates[0]), lastDate = dateKey(dates.at(-1));
   const allDayCount = entries.filter(e => (!e.stamp.time || e.stamp.endDate) && e.stamp.date && e.stamp.date <= lastDate && (e.stamp.endDate || e.stamp.date) >= firstDate).length;
+  const countLabel = `${allDayCount} ${allDayCount === 1 ? 'item' : 'items'}`;
+  const allDayCells = dates.map(day => {
+    const key = dateKey(day);
+    const items = onDay(key).filter(e => !e.stamp.time || e.stamp.endDate);
+    return `<div data-key="${key}" data-drop-date="${key}">${items.map(e => `<div class="calendar-item">${task(e, 'calendar-event')}</div>`).join('')}</div>`;
+  }).join('');
   let html = `<div class="time-calendar ${days === 1 ? 'single-day' : ''}" style="--days:${days}"><div class="calendar-pinned-header"><div class="time-day-headers"><span></span>${dates.map(day => {
     const key = dateKey(day), current = key === dateKey(new Date());
     const label = day.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
     return `<button class="time-day-header ${current ? 'is-today' : ''}" data-capture="${key}" ${current ? 'aria-current="date"' : ''} aria-label="Create task on ${esc(label)}" title="Create task on ${esc(label)}"><span class="calendar-weekday">${esc(day.toLocaleDateString(undefined, { weekday: 'short' }))}</span><span class="calendar-date-number">${day.getDate()}</span></button>`;
-  }).join('')}</div><button class="all-day-toggle" data-all-day-toggle aria-expanded="${!allDayCollapsed}" aria-controls="calendar-all-day"><span aria-hidden="true">${allDayCollapsed ? '▸' : '▾'}</span> All day <span class="all-day-count">${allDayCount}</span></button><div id="calendar-all-day" class="all-day-row" ${allDayCollapsed ? 'hidden' : ''}><span></span>${dates.map(day => `<div data-key="${dateKey(day)}" data-drop-date="${dateKey(day)}">${onDay(dateKey(day)).filter(e => !e.stamp.time || e.stamp.endDate).map(e => `<div class="calendar-item">${task(e, 'calendar-event')}</div>`).join('')}</div>`).join('')}</div></div><div class="time-grid"><div class="time-labels">${Array.from({ length: 24 }, (_, h) => `<span style="top:${h * 60}px">${formatTime(clock(h * 60),format)}</span>`).join('')}</div>`;
+  }).join('')}</div><div class="all-day-band">
+    <button class="all-day-toggle" data-all-day-toggle aria-expanded="${!allDayCollapsed}" aria-controls="calendar-all-day" aria-label="All day, ${countLabel}" title="${allDayCollapsed ? 'Expand' : 'Collapse'} all day · ${countLabel}">${icon(allDayCollapsed ? 'right' : 'down')}All day</button>
+    <div id="calendar-all-day" class="all-day-row" ${allDayCollapsed ? 'hidden' : ''}>${allDayCells}</div>
+    ${allDayCollapsed ? `<span class="all-day-summary">${countLabel}</span>` : ''}
+  </div></div><div class="time-grid"><div class="time-labels">${Array.from({ length: 24 }, (_, h) => `<span style="top:${h * 60}px">${formatTime(clock(h * 60),format)}</span>`).join('')}</div>`;
   for (const day of dates) {
     const date = dateKey(day), scheduled = onDay(date).filter(e => e.stamp.time && !e.stamp.endDate);
     html += `<div class="time-day ${date === dateKey(new Date()) ? 'is-today' : ''}" data-key="${date}" data-drop-date="${date}" data-time-date="${date}">${Array.from({ length: 48 }, (_, i) => `<button class="time-slot" style="top:${i * 30}px" data-capture="${date}" data-time="${clock(i * 30)}" aria-label="New task ${date} at ${formatTime(clock(i * 30),format)}"></button>`).join('')}`;
@@ -90,6 +100,7 @@ export function bindCalendarGestures(root, { entry, create, change }) {
   root.addEventListener('contextmenu', e => { if (gesture?.ready && e.target.closest('.time-calendar')) e.preventDefault(); });
   root.addEventListener('click', e => {
     if (suppressClick) { suppressClick = false; e.preventDefault(); e.stopImmediatePropagation(); return; }
+    if (root.closest('.reading') && e.target.closest('[data-entry]')) { e.preventDefault(); e.stopImmediatePropagation(); return; }
     const cell = e.target.closest('.all-day-row [data-drop-date]');
     if (cell && !e.target.closest('[data-entry]')) { e.stopPropagation(); create(cell.dataset.dropDate, '', ''); }
   }, true);
@@ -100,8 +111,7 @@ export function bindCalendarGestures(root, { entry, create, change }) {
     const target = e.target.closest('[data-entry]'), item = target ? entry(Number(target.dataset.entry)) : null;
     const column = e.target.closest('.time-day'), allDay = e.target.closest('.all-day-row [data-drop-date]');
     if (!column && !allDay) return;
-    if (item && (item.projected || item.stamp.kind === 'completed' || item.stamp.endDate)) return;
-    if (!item && !column) return;
+    if (item && (root.closest('.reading') || item.projected || item.stamp.kind === 'completed' || item.stamp.endDate)) return;
     const start = column ? item ? snap(column, e.clientY) : slotStart(column, e.clientY) : 0;
     gesture = { id: e.pointerId, x: e.clientX, y: e.clientY, item, column, start, touch: e.pointerType === 'touch', resize: target?.dataset.resize, offset: item?.stamp.time && column ? start - minutes(item.stamp.time) : 0 };
     if (gesture.touch) {
@@ -127,7 +137,7 @@ export function bindCalendarGestures(root, { entry, create, change }) {
     g.value = null;
     if (!cell || !root.contains(cell)) return;
     const timed = cell.classList.contains('time-day');
-    if (!timed && (!g.item || g.resize)) return;
+    if (!timed && (g.resize || (!g.item && g.column))) return;
     let start, end;
     if (timed) {
       const at = snap(cell, e.clientY);

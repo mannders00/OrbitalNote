@@ -42,7 +42,7 @@ try {
   assert.match((await api('Read',{id:state.id,path})).source,/:LOGBOOK:\nCLOCK: \[/);
   await page.locator('#ribbon [data-view="calendar"]').click();
   await page.locator('#calendar-view').selectOption('Focus only');
-  assert.ok(await page.locator('#calendar-clock').isVisible());
+  assert.equal(await page.locator('#calendar > .clock-status').count(),0);
   assert.equal(await page.locator('.calendar-event').filter({hasText:'Other task'}).count(),0);
   await page.locator('[data-tab-select="file:interaction.org"]').click();
   assert.ok(await doc.locator('[data-ui="note-clock"]').isVisible());
@@ -128,11 +128,11 @@ try {
   await page.locator('#tree details').evaluateAll(nodes=>nodes.forEach(el=>el.open=true));
   const rootBox=await page.locator('#tree [data-open="interaction.org"]').boundingBox(), nestedBox=await page.locator('#tree [data-open="Review/Nested/note.org"]').boundingBox();
   assert.ok(nestedBox.x>rootBox.x+20,'Nested files must be visibly indented');
-  if (await doc.locator('[data-ui="context"]').isHidden()) await page.locator('#context-toggle').click();
-  await doc.locator('[data-ui="outline-toggle-all"]').click();
-  assert.equal(await doc.locator('[data-ui="outline"] details[open]').count(),0);
-  await doc.locator('[data-ui="outline-toggle-all"]').click();
-  assert.ok(await doc.locator('[data-ui="outline"] details[open]').count()>0);
+  if (await page.locator('[data-ui="context"]').isHidden()) await page.locator('#context-toggle').click();
+  await page.locator('[data-ui="outline-toggle-all"]').click();
+  assert.equal(await page.locator('[data-ui="outline"] details[open]').count(),0);
+  await page.locator('[data-ui="outline-toggle-all"]').click();
+  assert.ok(await page.locator('[data-ui="outline"] details[open]').count()>0);
   await doc.locator('.editor-heading-fold').first().click();
   await editor.evaluate(el=>{const pos=el.value.indexOf('First step');el.setSelectionRange(pos,pos);});
   assert.equal(await doc.locator('.editor-heading-fold').first().getAttribute('aria-expanded'),'false');

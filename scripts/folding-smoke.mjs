@@ -44,7 +44,7 @@ try {
   assert.ok(await note.locator('.ui-preview p').filter({ hasText: 'Child body' }).isHidden());
   await palette('Unfold all headings');
   assert.ok(await note.locator('.ui-preview p').filter({ hasText: 'Child body' }).isVisible());
-  const sidebar = note.locator('.ui-context');
+  const sidebar = page.locator('.ui-context');
   if (!(await sidebar.isVisible())) await page.locator('#context-toggle').click();
   const side = await sidebar.boundingBox(), toggle = await note.locator('.ui-preview-toggle').boundingBox();
   assert.ok(toggle.x + toggle.width <= side.x, 'Reading/edit controls must stay left of expanded sidebar');

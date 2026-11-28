@@ -50,7 +50,8 @@ try {
   assert.ok(await page.locator('#calendar .completed').filter({hasText:'Repeated review'}).first().isVisible());
   await page.locator('#calendar-grid').evaluate(el=>el.scrollTop=600);
   const header=await page.locator('.time-day-headers').boundingBox(), pane=await page.locator('#calendar-grid').boundingBox(), allDay=await page.locator('.all-day-row').boundingBox(), toggle=await page.locator('[data-all-day-toggle]').boundingBox();
-  assert.ok(Math.abs(header.y-pane.y-1)<1); assert.ok(Math.abs(allDay.y-toggle.y-toggle.height)<1);
+  assert.ok(Math.abs(header.y-pane.y-1)<1); assert.ok(Math.abs(allDay.y-toggle.y)<1);
+  assert.ok(Math.abs(allDay.x-toggle.x-toggle.width)<1);
   assert.equal(await page.locator('.time-day.is-today').evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
   console.log('PASS: completed normal/repeating entries, first-line Vi motion, text caret, fold indicator, line numbers, uniform monospace sizes, pinned weekday/all-day rows and header-only highlight.');
 } finally { await browser.close(); }
