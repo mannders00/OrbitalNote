@@ -1,8 +1,15 @@
-# OrbitalNote 1.0.0-beta.10
+# OrbitalNote 1.0.0-beta.11
 
-The tenth beta toward OrbitalNote 1.0. This is a prerelease, not the final 1.0.
+This is a prerelease of OrbitalNote 1.0.
 
 ## New in this beta
+
+- Open today's journal entry from the ribbon, command palette, or today's Calendar view. Choose the journal file in Settings; entries use ordinary Org date-tree headings.
+- Customize the ribbon with your preferred views and commands. Sidebar toggles stay in the top corners when notes are split.
+- Keep native macOS window controls in the merged tab bar. Mobile Agenda and Calendar navigation buttons no longer stay highlighted after a tap.
+- Improve preview heading folding after omitted sections and show clock records as compact Activity rows.
+
+## Included from beta.10
 
 - Undo and redo saved task changes across Agenda and Calendar, including task
   completion, edits, clock changes, and rescheduling. Reopen a just-completed

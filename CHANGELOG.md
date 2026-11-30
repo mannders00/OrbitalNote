@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 1.0.0-beta.11 — 2026-11-29
+
+- Add configurable Org date-tree journals and customizable ribbon buttons.
+- Restore native macOS controls in the merged title bar and keep sidebar toggles in the top corners of split layouts.
+- Fix sticky touch highlights in planner navigation, preview folds after omitted headings, and the layout of expanded clock records.
+
 ## 1.0.0-beta.10 — 2026-11-28
 
 - Add shared Agenda and Calendar undo/redo, recurring completion reversal,

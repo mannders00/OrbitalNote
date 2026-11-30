@@ -23,11 +23,13 @@ export class TabLayout {
     new ResizeObserver(() => this.position()).observe(root);
     this.stripObserver = new ResizeObserver(() => this.position());
     root.addEventListener('pointerdown', e => {
+      if (e.target.closest('.tab-control-slot')) return;
       const group = e.target.closest('[data-group], [data-owner-group]');
       const id = group?.dataset.group || group?.dataset.ownerGroup;
       if (id && id !== this.focused) this.focus(id);
     });
     root.addEventListener('focusin', e => {
+      if (e.target.closest('.tab-control-slot')) return;
       const group = e.target.closest('[data-group], [data-owner-group]');
       const id = group?.dataset.group || group?.dataset.ownerGroup;
       if (id && id !== this.focused) this.focus(id);
@@ -105,7 +107,6 @@ export class TabLayout {
   }
   focus(id, restoreFocus = false) {
     this.focused = id;
-    this.placeControls();
     this.root.querySelectorAll('[data-group]').forEach(el => el.classList.toggle('focused', el.dataset.group === id));
     const active = this.focusedGroup().active;
     if (active) this.callbacks.activate(active, restoreFocus);
@@ -260,17 +261,22 @@ export class TabLayout {
       });
       this.root.append(divider); this.dividers.set(node, divider);
     }
-    this.position();
     this.placeControls();
+    this.position();
   }
   placeControls() {
-    const strip = this.root.querySelector(`[data-group="${this.focusedGroup().id}"] .tab-strip`);
-    if (!strip) return;
-    const left = strip.querySelector('.tab-left-slot'), right = strip.querySelector('.tab-right-slot');
+    const cornerSlot = side => {
+      let node = this.tree;
+      while (node.children) {
+        const rightChild = side === 'right' && node.axis === 'horizontal';
+        node = node.children[rightChild ? 1 : 0];
+      }
+      return this.root.querySelector(`[data-group="${node.id}"] .tab-${side}-slot`);
+    };
+    const left = cornerSlot('left'), right = cornerSlot('right');
     if (this.leftControl.parentElement !== left) left.append(this.leftControl);
     if (this.rightControl.parentElement !== right) right.append(this.rightControl);
     this.toolbar.remove();
-    this.updateTabBaselines();
   }
   updateTabBaselines() {
     // Mobile Files is a fixed overlay beside this layout. Follow the actual
@@ -295,6 +301,8 @@ export class TabLayout {
     }
   }
   position() {
+    const merged = document.documentElement.dataset.mergedTitlebar === 'true';
+    const layoutLeft = merged ? this.root.getBoundingClientRect().left : 0;
     const place = (el, x, y, width, height) => {
       const geometry = `${x},${y},${width},${height}`;
       if (el.layoutGeometry === geometry) return false;
@@ -306,9 +314,11 @@ export class TabLayout {
         const group = this.root.querySelector(`[data-group="${node.id}"]`);
         if (group) {
           group.toggleAttribute('data-top-row', y === 0);
+          if (merged && y === 0) group.style.setProperty('--strip-window-x', `${layoutLeft + x}px`);
           place(group, x, y, width, height);
         }
         const stripHeight = group ? parseFloat(getComputedStyle(group.querySelector('.tab-strip')).height) || 36 : 36;
+        if (group && x === 0 && y === 0) document.documentElement.style.setProperty('--top-tab-height', `${stripHeight}px`);
         for (const id of node.tabs) { const surface = this.surfaces.get(id); if (surface) { const moved = place(surface, x, y + stripHeight, width, height - stripHeight); if (moved && !surface.hidden) surface.querySelector('[data-ui="source"]')?.refresh?.(); } }
         return;
       }

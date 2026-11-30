@@ -67,15 +67,14 @@ export function createDocumentView(surface, editor) {
       };
     }
   }
-  function prepare(text, outline) {
+  function prepare(text) {
     source = text; anchors = [];
     const lines = source.split('\n'), offsets = [];
     let offset = 0;
     for (const line of lines) { offsets.push(offset); offset += line.length + 1; }
-    const renderedHeadings = [...preview.querySelectorAll(headings)];
-    for (let i = 0; i < renderedHeadings.length; i++) {
-      const line = outline[i]?.line;
-      if (line) renderedHeadings[i].dataset.sourceHeading = String(offsets[line - 1]);
+    const renderedHeadings = [...preview.querySelectorAll('[data-source-line]')];
+    for (const heading of renderedHeadings) {
+      heading.dataset.sourceHeading = String(offsets[Number(heading.dataset.sourceLine) - 1]);
     }
     // Match rendered blocks to source lines, within each heading. This keeps
     // paragraphs, lists, tables, and source blocks anchored even in long notes.
@@ -85,7 +84,7 @@ export function createDocumentView(surface, editor) {
       if (el.parentElement.closest('li,pre,table,figure,details,.src,blockquote p')) continue;
       let line;
       if (el.dataset.sourceHeading !== undefined) {
-        line = outline[renderedHeadings.indexOf(el)]?.line - 1;
+        line = Number(el.dataset.sourceLine) - 1;
       } else {
         const nextHeading = renderedHeadings.find(h => Number(h.dataset.sourceHeading) > (offsets[cursor] ?? source.length));
         const stop = nextHeading ? offsets.indexOf(Number(nextHeading.dataset.sourceHeading)) : lines.length;

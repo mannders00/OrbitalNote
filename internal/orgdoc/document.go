@@ -13,6 +13,7 @@ import (
 )
 
 type Heading struct {
+	PreviewID  string            `json:"previewId,omitempty"`
 	Line       int               `json:"line"`
 	Level      int               `json:"level"`
 	Parent     int               `json:"parent"`
@@ -179,6 +180,7 @@ func Parse(source string) Document {
 			h := Heading{Line: line + 1, Level: len(m[1]), Parent: -1, Title: m[2], Tags: []string{}, Properties: map[string]string{}, Dates: []orgdate.Stamp{}}
 			if hi < len(heads) && heads[hi].Lvl == h.Level {
 				a := heads[hi]
+				h.PreviewID = a.ID()
 				h.Title = org.String(a.Title...)
 				h.State = a.Status
 				h.Done = done[a.Status]

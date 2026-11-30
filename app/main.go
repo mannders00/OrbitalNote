@@ -13,7 +13,6 @@ import (
 )
 
 type Host struct {
-	window    *application.WebviewWindow
 	service   *workspace.Service
 	sync      *syncManager
 	allowQuit atomic.Bool
@@ -94,7 +93,6 @@ func main() {
 			a.Event.Emit("workspace:request-close")
 		}
 	})
-	h.window = w
 	if err := a.Run(); err != nil {
 		log.Fatal(err)
 	}

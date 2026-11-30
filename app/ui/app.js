@@ -1,5 +1,6 @@
-import { call, chooseWorkspace, native, onClose, onCloseTab, quit, openExternal, setMergedTitlebar, setNativeTheme, zoomNative } from './api.js';
+import { call, chooseWorkspace, native, onClose, onCloseTab, quit, openExternal, centerWindowControls, setNativeTheme, zoomNative } from './api.js';
 import { createShortcuts } from './shortcuts.js';
+import { setupRibbon } from './ribbon.js';
 import { createActionHistory } from './action-history.js';
 import { setupAppearance, resizeSidebar } from './appearance.js';
 import { createAgendaQuery } from './agenda-query.js';
@@ -12,7 +13,7 @@ import { createDocumentView } from './document-view.js';
 import { escapeHTML as esc, command, replaceSelection, updateRaw, updateRawChanges } from './editor.js';
 import { icon, mountIcons } from './icons.js';
 import { TabLayout } from './tab-layout.js';
-import { createEditor } from './vendor/editor.js';
+import { createEditor, dailyNoteTarget } from './vendor/editor.js';
 import { taskDialog } from './task-dialog.js';
 import { taskInsertion } from './task-destination.js';
 import { defaultTagColor, tagInk, tagPalette, tagVariable } from './tag-colors.js';
@@ -184,12 +185,18 @@ document.addEventListener('gesturestart', e => { if (navigator.maxTouchPoints > 
 document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 const macWindow = native && /Mac/.test(navigator.platform) && !navigator.maxTouchPoints;
 document.documentElement.dataset.macWindow = String(macWindow);
-if (macWindow) { const dragBar = document.createElement('div'); dragBar.className = 'native-drag-bar'; dragBar.setAttribute('aria-hidden', 'true'); document.body.prepend(dragBar); }
+if (macWindow) {
+  const dragBar = document.createElement('div');
+  dragBar.className = 'native-drag-bar'; dragBar.setAttribute('aria-hidden', 'true');
+  document.body.prepend(dragBar);
+  const alignControls = () => centerWindowControls(dragBar.getBoundingClientRect().height).catch(fail);
+  new ResizeObserver(alignControls).observe(dragBar);
+  window.addEventListener('resize', alignControls);
+}
 const mergedTitlebar = document.getElementById('merged-titlebar');
 mergedTitlebar.checked = localStorage.getItem('orbitalnote-merged-titlebar') !== 'false';
 document.getElementById('titlebar-setting').hidden = !macWindow;
 function applyTitlebar() {
-  if (macWindow) setMergedTitlebar(mergedTitlebar.checked).catch(fail);
   document.documentElement.dataset.mergedTitlebar = String(macWindow && mergedTitlebar.checked);
   layout.position();
 }
@@ -444,6 +451,7 @@ function closeViewTab(id) {
   if (!layout.tabs.size) { active = ''; view = 'welcome'; setActiveSurface(null); setView(workspace.id ? 'agenda' : 'welcome'); }
 }
 function renderTree() {
+  renderJournalSetting();
   const openFolders = new Set([...$('tree').querySelectorAll('details[open]')].map(e => e.dataset.path));
   const nodes = new Map([['', { folders: [], files: [] }]]);
   for (const f of workspace.files) {
@@ -699,6 +707,34 @@ async function editNoteField(initial = '', keyword = false, heading = null) {
     value:JSON.stringify(choice?.keyword ? { [key]: data.has('remove') ? '' : value } : {name:key,value,remove:data.has('remove')}) });
   if (active === path && liveDocument(path,t) && buffer === t.buffer) applySource(editor,buffer,changed);
 }
+function formatLogbookClocks(logbook) {
+  for (const paragraph of logbook.querySelectorAll(':scope > p')) {
+    if (paragraph.children.length) continue; // Preserve Org links and inline formatting.
+    const lines = paragraph.textContent.trim().split('\n');
+    const clock = /^CLOCK:\s*\[([^\]]+?) (\d{1,2}:\d{2})\](?:\s*(?:--|–)\s*\[([^\]]+?) (\d{1,2}:\d{2})\](?:\s*=>\s*(\d+:\d{2}))?)?$/;
+    if (!lines.some(line => clock.test(line.trim()))) continue;
+    for (const line of lines) {
+      const row = document.createElement('p');
+      const match = clock.exec(line.trim());
+      if (match) {
+        const [, date, start, endDate, end, duration] = match;
+        row.className = 'activity-clock';
+        const day = document.createElement('span'), times = document.createElement('span');
+        day.textContent = date;
+        times.textContent = end ? `${start} – ${endDate === date ? '' : endDate + ' '}${end}` : `${start} · Running`;
+        row.append(day, times);
+        if (duration) {
+          const elapsed = document.createElement('strong');
+          const [hours, minutes] = duration.split(':');
+          elapsed.textContent = `${Number(hours)}h ${Number(minutes)}m`;
+          row.append(elapsed);
+        }
+      } else row.textContent = line;
+      paragraph.before(row);
+    }
+    paragraph.remove();
+  }
+}
 function setPreview(t, html) {
   // A hidden reading view has no work to do while typing in source. Build it
   // on entry, while still updating any other visible reading views of the file.
@@ -760,18 +796,17 @@ function setPreview(t, html) {
     if (!history.length) continue;
     const details = document.createElement('details');
     const summary = document.createElement('summary'); summary.textContent = 'Activity';
-    details.className = 'preview-properties';
+    details.className = 'preview-properties preview-activity';
     details.append(summary); history[0].closest('ul, .preview-logbook').before(details);
-    let table = details.querySelector('table');
-    if (!table) { table = document.createElement('table'); details.append(table); }
     for (const entry of history) {
-      const row = table.insertRow(), label = document.createElement('th'), value = row.insertCell();
-      label.textContent = entry.matches('.preview-logbook') ? 'Logbook' : 'State change';
-      row.prepend(label);
       if (entry.matches('li')) {
-        const list = entry.parentElement; value.append(...entry.childNodes); entry.remove();
+        const list = entry.parentElement, change = document.createElement('div');
+        change.append(...entry.childNodes); details.append(change); entry.remove();
         if (!list.children.length) list.remove();
-      } else value.append(entry);
+      } else {
+        formatLogbookClocks(entry);
+        details.append(entry);
+      }
     }
   }
   for (const details of preview.querySelectorAll('details')) {
@@ -807,7 +842,7 @@ function setPreview(t, html) {
   // share a window, including their in-document links.
   for (const el of preview.querySelectorAll('[id]')) el.id = prefix + el.id;
   for (const link of preview.querySelectorAll('a[href^="#"]')) link.setAttribute('href', '#' + prefix + link.getAttribute('href').slice(1));
-  let headingIndex = 0;
+  const previewOutline = new Map(t.headings.map(h => [prefix + h.previewId, h]));
   for (const heading of preview.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
     const title = heading.textContent.trim();
     for (const tag of heading.querySelectorAll('.tags > span')) {
@@ -815,8 +850,9 @@ function setPreview(t, html) {
       tag.style.setProperty('--tag-ink', tagInk(tag.textContent.trim()));
     }
     const controls = document.createElement('span'); controls.className = 'heading-gutter-anchor'; heading.prepend(controls);
-    const task = t.headings?.[headingIndex++];
+    const task = previewOutline.get(heading.id);
     if (task) {
+      heading.dataset.sourceLine = String(task.line);
       heading.parentElement.classList.add('preview-section');
       heading.classList.toggle('org-clocked', !!task.clock);
       if (task.clock) {
@@ -861,7 +897,7 @@ function setPreview(t, html) {
       }
     }
     const body = heading.nextElementSibling;
-    if (!body?.className.startsWith('outline-text-') || !body.textContent.trim()) continue;
+    if (!task || !body?.className.startsWith('outline-text-') || !(body.children.length || body.textContent.trim())) continue;
     const button = document.createElement('button'); button.type = 'button'; button.className = 'preview-heading-fold';
     const ellipsis = document.createElement('button'); ellipsis.type = 'button'; ellipsis.className = 'preview-heading-ellipsis';
     ellipsis.textContent = '…'; ellipsis.setAttribute('aria-label', `Expand heading: ${title}`);
@@ -896,7 +932,7 @@ function setPreview(t, html) {
     for (const button of preview.querySelectorAll('[data-note-field], .property-cell')) button.disabled = true;
   }
   preview.scrollTop = scroll;
-  t.documentView.prepare((t.outlineSource ?? t.source).replace(/\r\n?/g, '\n'), t.headings);
+  t.documentView.prepare(preparedSource);
 }
 function updateStatus(t = current()) {
   if (!t?.surface) return;
@@ -1134,6 +1170,60 @@ async function createFile(folder) {
   await saveAction('Create note', id, path, null, ''); workspace = await call('Status'); await refreshData(); await openNote(path);
   current()?.surface.querySelector('[data-ui="source"]').focus();
 }
+let openingDailyNote = false;
+function defaultJournalPath() {
+  return workspace.files.some(f => f.path === 'journal.org') ? 'journal.org'
+    : workspace.files.find(f => !f.directory && f.path.toLowerCase() === 'journal.org')?.path || 'journal.org';
+}
+function journalPath() { return localStorage.getItem('org-journal-' + workspace.key) || defaultJournalPath(); }
+function renderJournalSetting() {
+  const select = $('journal-file'), path = journalPath();
+  const files = workspace.files.filter(f => !f.directory && /\.org$/i.test(f.path) && !isSettingsFile(f.path)).map(f => f.path);
+  const paths = [...new Set([defaultJournalPath(), path, ...files])].sort();
+  select.replaceChildren(...paths.map(p => new Option(p, p)), new Option('Choose a new file…', ''));
+  select.value = path;
+  select.disabled = !workspace.id;
+  select.dispatchEvent(new Event('picker-sync'));
+}
+listen('journal-file', 'change', async () => {
+  const id = workspace.id;
+  let path = $('journal-file').value;
+  if (!path) {
+    renderJournalSetting();
+    path = await askDestination('Choose a new journal file', { folder: parentFolder(journalPath()), action: 'Use for journal' });
+    if (!path || workspace.id !== id) return;
+    if (path.split('/').some(part => part.startsWith('.')) || isSettingsFile(path)) { notify('Choose a regular Org file for the journal.'); return; }
+  }
+  localStorage.setItem('org-journal-' + workspace.key, path);
+  renderJournalSetting();
+});
+function moveJournalPath(from, to) {
+  const path = journalPath();
+  if (path === from || path.startsWith(from + '/')) localStorage.setItem('org-journal-' + workspace.key, to + path.slice(from.length));
+}
+async function openDailyNote() {
+  const id = workspace.id, date = new Date();
+  if (!id || workspace.folderRole === 'viewer' || openingDailyNote) return;
+  openingDailyNote = true;
+  try {
+    const path = journalPath(), file = workspace.files.find(f => f.path === path);
+    if (!file && !tabs.has(path)) {
+      await saveAction('Create journal', id, path, null, dailyNoteTarget('', date).insert);
+      const status = await call('Status');
+      if (id !== workspace.id || status.id !== id) return;
+      workspace = status;
+      await refreshData();
+    }
+    if (id !== workspace.id) return;
+    await openNote(path);
+    if (id !== workspace.id || active !== path || view !== 'document') return;
+    current().surface.querySelector('.focus-exit')?.click();
+    setMode('edit');
+    const { at, insert, cursor } = dailyNoteTarget(source.value, date);
+    if (insert) replaceSelection(source, insert, at, at);
+    source.jumpTo(cursor); source.focus();
+  } finally { openingDailyNote = false; }
+}
 async function createFolder(folder) {
   const id = workspace.id;
   if (!id) return;
@@ -1174,6 +1264,7 @@ async function fileAction(path, action) {
     const to = await askDestination('Rename or move note', { folder: parentFolder(path), name: path.split('/').pop().replace(/\.org$/i, ''), original: path, action: 'Save changes' }); if (!to || to === path) return;
     if (id !== workspace.id || dirty(t) || t?.saving) return;
     await call('Rename', { id, path, to });
+    moveJournalPath(path, to);
     renameNavigation(path, to);
     if (t) { tabs.delete(path); t.path = to; tabs.set(to, t); if (active === path) active = to; renderTabs(); if (view === 'document') showDocument(); }
   } else {
@@ -1207,6 +1298,7 @@ async function folderAction(path, action) {
     const to = await askDestination('Rename or move folder', { folder: parentFolder(path), name: path.split('/').pop(), directory: true, original: path, action: 'Save changes' }); if (!to || to === path) return;
     if (id !== workspace.id || [...tabs].some(([p,t]) => p.startsWith(path + '/') && (dirty(t) || t.saving))) return;
     await call('Rename', { id, path, to });
+    moveJournalPath(path, to);
     renameNavigation(path, to);
     for (const [p,t] of [...tabs]) if (p.startsWith(path + '/')) { const next = to + p.slice(path.length); tabs.delete(p); t.path = next; tabs.set(next,t); if (active === p) active = next; }
     renderTabs(); if (view === 'document') showDocument();
@@ -1442,6 +1534,7 @@ function setCalendarGrid(html) {
   for (const target of grid.querySelectorAll('[tabindex], a')) target.tabIndex = -1;
 }
 function renderCalendar() {
+  $('calendar-daily-note').hidden = calendarMode !== 'day' || dateKey(calendarDate) !== today() || !workspace.id || workspace.folderRole === 'viewer';
   if (updateOccurrences()) renderAgenda();
   calendarQuery.update(entries, workspace.key);
   document.querySelectorAll('[data-calendar]').forEach(b => { b.classList.toggle('active', b.dataset.calendar === calendarMode); b.setAttribute('aria-pressed', String(b.dataset.calendar === calendarMode)); });
@@ -1840,6 +1933,7 @@ const actionDefinitions = [
   ['left-sidebar', 'Toggle left sidebar', 'Mod+Shift+L', () => toggleSidebar('left')],
   ['hide-ribbon', 'Hide app ribbon (toggle)', '', () => { localStorage.setItem('orbitalnote-hide-ribbon', String(localStorage.getItem('orbitalnote-hide-ribbon') !== 'true')); updateSidebars(); }],
   ['right-sidebar', 'Toggle right sidebar', 'Mod+Shift+R', () => toggleSidebar('right')],
+  ['open-daily-note', "Journal: Open today's note", '', openDailyNote, 'workspace-edit'],
   ['new-note', 'New note', 'Mod+N', createFile], ['open-workspace', 'Open workspace', '', openWorkspace], ['save', 'Save note', 'Mod+S', save],
   ['agenda', 'Go to agenda', '', () => setView('agenda')], ['calendar', 'Go to calendar', '', () => setView('calendar')], ['search', 'Search workspace', '', () => setView('search')],
   ...[
@@ -1864,6 +1958,7 @@ const actionDefinitions = [
   ...Array.from({ length: 9 }, (_, i) => [`tab-${i + 1}`, `Select tab ${i + 1}`, `Mod+${i + 1}`, () => { const id = layout.focusedGroup().tabs[i]; if (id) layout.select(id); }]),
 ].map(([id, label, key, execute, scope = 'app']) => ({ id, label, key, execute, scope }));
 const shortcuts = createShortcuts(actionDefinitions, $('keyboard-settings'), updateShortcutHints);
+setupRibbon($('ribbon-settings'), $('ribbon-optional'), actionDefinitions);
 function updateShortcutHints() {
   for (const [id, action] of [['quick-open', 'files'], ['palette-button', 'commands'], ['context-toggle', 'right-sidebar'], ['menu', 'left-sidebar']]) {
     document.getElementById(id).title = `${actionDefinitions.find(d => d.id === action).label} (${shortcuts.label(action)})`;
@@ -1900,7 +1995,7 @@ async function openHeadingPalette() {
 }
 function openPalette(kind) { paletteKind = kind; $('palette-new-tab-hint').hidden = kind !== 'files'; $('palette-input').value = ''; $('palette-input').placeholder = kind === 'files' ? 'Open a file…' : kind === 'headings' ? 'Jump to heading…' : 'Find a command…'; $('palette').showModal(); $('palette-input').focus(); renderPalette(); }
 function commandAvailable(action, heading) {
-  if (action.scope === 'history') return !!workspace.id && workspace.folderRole !== 'viewer';
+  if (action.scope === 'history' || action.scope === 'workspace-edit') return !!workspace.id && workspace.folderRole !== 'viewer';
   if (action.scope === 'app') return true;
   if (!current()) return false;
   if (action.scope === 'heading') return !!heading;
@@ -1936,6 +2031,11 @@ document.addEventListener('click', run(async e => {
     return;
   }
   const b = e.target.closest('button, [data-month], [data-open]'); if (!b) return;
+  if (b.dataset.ribbonCommand) {
+    const action = actionDefinitions.find(action => action.id === b.dataset.ribbonCommand);
+    if (!commandAvailable(action, action.scope === 'heading' && source?.focusHeadingRange())) return notify(`${action.label} is unavailable in this view.`);
+    return action.execute();
+  }
   if (b.dataset.sidebarField !== undefined) {
     return editNoteField(b.dataset.sidebarField,b.dataset.keyword === 'true');
   }
@@ -2056,6 +2156,7 @@ const applyMonospace = () => document.documentElement.classList.toggle('monospac
 applyMonospace();
 listen('monospace-mode', 'change', () => { localStorage.setItem('orbitalnote-monospace', String($('monospace-mode').checked)); applyMonospace(); });
 listen('capture', 'click', () => capture()); listen('calendar-capture', 'click', () => capture());
+listen('calendar-daily-note', 'click', openDailyNote);
 listen('agenda-query', 'input', renderAgenda); listen('kind-filter', 'change', renderAgenda);
 listen('calendar-prev', 'click', () => shiftCalendar(-1)); listen('calendar-next', 'click', () => shiftCalendar(1)); listen('calendar-today', 'click', () => { calendarDate = new Date(); $('calendar').dataset.revealDay = today(); renderCalendar(); });
 function shiftAgendaDay(delta) {
@@ -2151,6 +2252,7 @@ $('tree').addEventListener('drop', run(async e => {
   movingFile = true;
   try {
     await call('Rename', { id: item.id, path: from, to });
+    moveJournalPath(from, to);
     openSequence++;
     for (const [p, t] of affected) { const next = to + p.slice(from.length); tabs.delete(p); t.path = next; tabs.set(next, t); if (active === p) active = next; }
     for (let i = 0; i < recent.length; i++) if (recent[i] === from || recent[i].startsWith(from + '/')) recent[i] = to + recent[i].slice(from.length);

@@ -13,7 +13,7 @@ try {
   await page.goto(base);
   const state = await api('Status'), path = 'folding-smoke.org';
   const old = state.files.some(f => f.path === path) ? await api('Read', { id: state.id, path }) : null;
-  const source = '* Parent\r\nParent body\r\n** Child\r\nChild body\r\n* Sibling\r\nSibling body\r\n#+begin_src org\r\n* Not a heading\r\n#+end_src\r\n';
+  const source = '* Parent\r\nParent body\r\n** Child\r\nChild body\r\n* COMMENT Omitted from preview\r\n* Sibling\r\nSibling body\r\n#+begin_src org\r\n* Not a heading\r\n#+end_src\r\n';
   const saved = await api('Save', { id: state.id, path, source, revision: old?.revision || '' });
   await page.locator(`#tree [data-open="${path}"]`).click();
   const note = page.locator(`.ui-document[data-path="${path}"]`);
@@ -42,6 +42,11 @@ try {
   await note.locator('.ui-preview-toggle').click();
   await note.locator('.ui-preview').getByRole('button', { name: 'Collapse heading: Parent', exact: true }).click();
   assert.ok(await note.locator('.ui-preview p').filter({ hasText: 'Child body' }).isHidden());
+  const sibling = note.locator('.ui-preview [data-source-heading]').filter({ hasText: 'Sibling' });
+  await sibling.hover();
+  await sibling.getByRole('button', { name: 'Collapse heading: Sibling' }).click();
+  assert.ok(await note.locator('.ui-preview p').filter({ hasText: 'Sibling body' }).isHidden());
+  assert.ok((await editor.evaluate(el => el.getHeadingFolds())).includes(source.replaceAll('\r\n', '\n').indexOf('* Sibling')));
   await palette('Unfold all headings');
   assert.ok(await note.locator('.ui-preview p').filter({ hasText: 'Child body' }).isVisible());
   const sidebar = page.locator('.ui-context');

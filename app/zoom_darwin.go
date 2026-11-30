@@ -5,21 +5,18 @@ package main
 /*
 #cgo LDFLAGS: -framework Cocoa -framework WebKit
 void orgWorkspaceZoom(void *window, int direction);
+void orgCenterWindowControls(void *window, double height);
 void orgWorkspaceInputDefaults(void);
 */
 import "C"
 
 import "github.com/wailsapp/wails/v3/pkg/application"
 
-func (h *Host) SetMergedTitlebar(merged bool) {
-	state := application.ButtonEnabled
-	if merged {
-		state = application.ButtonHidden
-	}
+func (h *Host) CenterWindowControls(height float64) {
 	application.InvokeSync(func() {
-		h.window.SetCloseButtonState(state)
-		h.window.SetMinimiseButtonState(state)
-		h.window.SetMaximiseButtonState(state)
+		if window := application.Get().Window.Current(); window != nil {
+			C.orgCenterWindowControls(window.NativeWindow(), C.double(height))
+		}
 	})
 }
 

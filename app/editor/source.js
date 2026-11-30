@@ -3,6 +3,7 @@ import { EditorView, ViewPlugin, Decoration, WidgetType, keymap, drawSelection, 
 import { history, defaultKeymap, undo, redo, moveLineUp, moveLineDown } from '@codemirror/commands';
 import { codeFolding, foldService, foldEffect, unfoldEffect, foldedRanges, unfoldAll } from '@codemirror/language';
 import { headingRanges, listRanges } from './headings.js';
+export { dailyNoteTarget } from './daily-note.js';
 import { primaryModifier } from '../ui/platform.js';
 import { icon } from '../ui/icons.js';
 import { tagInk } from '../ui/tag-colors.js';
@@ -148,6 +149,7 @@ class FieldLabel extends WidgetType {
 }
 const fileLabels = { TITLE: '', FILETAGS: 'Tags', AUTHOR: 'Author', CATEGORY: 'Category', DESCRIPTION: 'Summary', TODO: 'Workflow' };
 const hiddenDrawerMarker = Decoration.replace({});
+const headingTags = /\s+(:[\p{L}\p{N}_@#%:]+:)\s*$/u;
 
 function decorateTags(ranges, value, start) {
   for (const match of value.matchAll(/[^:\s]+|:/g)) {
@@ -227,7 +229,7 @@ function decorations(state, onlyLine = 0) {
       ranges.push(Decoration.widget({ widget: new HeadingMenu(n), side: -3 }).range(line.from));
       ranges.push(Decoration.line({ class: `org-heading org-h${Math.min(heading[1].length, 6)}${clocked.has(line.from) ? ' org-clocked' : ''}` }).range(line.from));
       ranges.push(Decoration.mark({ class: 'org-marker', attributes: { style: `--heading-stars: ${heading[1].length}` } }).range(line.from, line.from + heading[1].length));
-      const tags = /\s+(:[\p{L}\p{N}_@#%:]+:)\s*$/u.exec(text);
+      const tags = headingTags.exec(text);
       if (states.has(heading[2])) {
         const at = line.from + text.indexOf(heading[2], heading[1].length);
         ranges.push(Decoration.mark({ class: `task-state ${done.has(heading[2]) ? 'org-done' : 'org-todo'}`, attributes: { role: 'button', tabindex: '0', 'data-task-line': String(n), 'aria-label': `${done.has(heading[2]) ? 'Reopen' : 'Complete'} task: ${heading[2]}` } }).range(at, at + heading[2].length));
@@ -309,6 +311,15 @@ const editorFocused = StateField.define({
   create: () => false,
   update: (focused, tr) => tr.effects.find(effect => effect.is(focusChanged))?.value ?? focused,
 });
+function syncEditorFocus(_event, view) {
+  // Focus can move during an editor update. Read the live view after that
+  // update, rather than queuing a transaction tied to an old selection.
+  queueMicrotask(() => {
+    if (!view.dom.isConnected) return;
+    const focused = view.hasFocus;
+    if (view.state.field(editorFocused) !== focused) view.dispatch({ effects: focusChanged.of(focused) });
+  });
+}
 const headerCache = new WeakMap();
 function fileHeader(doc) {
   if (!headerCache.has(doc)) {
@@ -327,10 +338,24 @@ function fileHeader(doc) {
   }
   return headerCache.get(doc);
 }
-function activeFileHeader(state) {
+function activeSourceRange(state) {
   if (!state.field(editorFocused)) return null;
   const header = fileHeader(state.doc), head = state.selection.main.head;
-  return header && head >= header.from && head <= header.to ? header : null;
+  if (header && head >= header.from && head <= header.to) return header;
+  const line = state.doc.lineAt(head);
+  // A file keyword may follow introductory prose, outside the header block.
+  if (/^#\+FILETAGS:/i.test(line.text)) {
+    let formatted = false;
+    state.field(formattedStyle).between(line.from, line.from, (_from, _to, mark) => {
+      if (mark.spec.class === 'org-document-field') formatted = true;
+    });
+    return formatted ? line : null;
+  }
+  if (!/^\*+\s/.test(line.text)) return null;
+  const tags = headingTags.exec(line.text);
+  if (!tags) return null;
+  const from = line.from + tags.index + tags[0].indexOf(':');
+  return head >= from ? { from, to: line.to, tagsOnly: true } : null;
 }
 class HeaderDivider extends WidgetType {
   toDOM() {
@@ -348,12 +373,20 @@ const headerDivider = EditorView.decorations.compute(['doc', focusRange], state 
   return Decoration.set([Decoration.widget({ widget: new HeaderDivider(), block: true, side: atEnd ? 1 : -1 }).range(atEnd ? header.to : header.to + 1)]);
 });
 function visibleStyle(state) {
-  const styles = state.field(formattedStyle), header = activeFileHeader(state);
-  return header ? styles.update({ filterFrom: header.from, filterTo: header.to, filter: from => from < header.from || from > header.to }) : styles;
+  const styles = state.field(formattedStyle), range = activeSourceRange(state);
+  if (!range) return styles;
+  return styles.update({ filterFrom: range.from, filterTo: range.to, filter: (from, _to, mark) =>
+    from < range.from || from > range.to || (range.tagsOnly && !['org-tag-delimiter', 'note-tag'].includes(mark.spec.class)) });
 }
 const orgStyle = StateField.define({
   create: visibleStyle,
-  update: (value, tr) => tr.startState.field(formattedStyle) === tr.state.field(formattedStyle) && activeFileHeader(tr.startState) === activeFileHeader(tr.state) ? value : visibleStyle(tr.state),
+  update(value, tr) {
+    if (tr.startState.field(formattedStyle) === tr.state.field(formattedStyle)) {
+      const before = activeSourceRange(tr.startState), after = activeSourceRange(tr.state);
+      if (before?.from === after?.from && before?.to === after?.to) return value;
+    }
+    return visibleStyle(tr.state);
+  },
   provide: field => EditorView.decorations.from(field),
 });
 const labelRanges = new WeakMap();
@@ -437,7 +470,7 @@ export function createEditor(host, getLinkNotes = () => ({ files: [] })) {
   const liveStyles = [formattedStyle, orgStyle, collapsedLinks(orgStyle), atomicFieldLabels];
   let rawSource = false;
   let viAdapter;
-  const extensions = [editorFocused.init(() => host.contains(document.activeElement)), EditorView.focusChangeEffect.of((_state, focused) => focusChanged.of(focused)),
+  const extensions = [editorFocused.init(() => host.contains(document.activeElement)), EditorView.domEventObservers({ focus: syncEditorFocus, blur: syncEditorFocus }),
     vi.of([]), history(), drawSelection(), EditorView.lineWrapping, headerDivider, jumpHighlight, currentHeading, noteSearch, headingFocus, noteLinkCompletion(getLinkNotes),
     EditorView.scrollMargins.of(view => view.state.selection.main.head >= view.state.doc.line(view.state.doc.lines).from ? { bottom: view.scrollDOM.clientHeight / 2 } : {}),
     numbers.of([]), EditorView.atomicRanges.of(view => foldedRanges(view.state)), skipFoldedSelection,
