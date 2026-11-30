@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 1.0.0-beta.12 — 2026-11-30
+
+- Replace the app icon with a flat outlined note and blue orbit, keeping shading on the desktop tile.
+- Fix invisible heading asterisks when WebKit cannot resolve the heading cap-height calculation.
+
 ## 1.0.0-beta.11 — 2026-11-29
 
 - Add configurable Org date-tree journals and customizable ribbon buttons.

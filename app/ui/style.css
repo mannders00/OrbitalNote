@@ -660,7 +660,6 @@ main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: colu
 .task-heading-title { position: relative; top: -.1em; }
 .source-pane .org-heading, .prose :is(h1,h2,h3,h4,h5,h6) {
   --heading-cap-px: tan(atan2(1cap, 1px));
-  --heading-star-size: calc(var(--heading-cap-px) * 1px);
   --heading-text-center: calc(var(--heading-cap-px) * .5px);
 }
 .prose .task-state, .source-pane .org-heading .task-state, .agenda-row > .task-state {
@@ -686,7 +685,8 @@ main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: colu
 .source-pane .org-heading .org-marker::after {
   content: ""; display: inline-block; pointer-events: none;
   width: calc(var(--heading-stars) * 1ch); margin-left: calc(var(--heading-stars) * -1ch);
-  height: var(--heading-star-size); vertical-align: calc(var(--heading-text-center) - var(--heading-star-size) / 2);
+  /* Older WebKit uses the em fallback when it doesn't recognize cap units. */
+  height: .72em; height: 1cap; vertical-align: baseline;
   background: left center / 1ch 100% repeat-x url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1v14M2 4.5l12 7M2 11.5l12-7' stroke='%23888' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 @media (forced-colors: active) {

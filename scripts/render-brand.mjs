@@ -8,17 +8,8 @@ const iconSize = 832;
 // into corners, rather than the circular arcs of SVG rect rx.
 const macTile = 'M80 0H176C204 0 218 0 230 8C238 13 243 18 248 26C256 38 256 52 256 80V176C256 204 256 218 248 230C243 238 238 243 230 248C218 256 204 256 176 256H80C52 256 38 256 26 248C18 243 13 238 8 230C0 218 0 204 0 176V80C0 52 0 38 8 26C13 18 18 13 26 8C38 0 52 0 80 0Z';
 function macIcon(mark, material) {
-  // Center the dominant front face (x=73..180, y=49..201), rather than
-  // including the top/right extrusion. Orbit and sun follow this placement.
-  const tabletX = 128 - (128 + (126.5 - 128) * 1.12 * 1.12);
-  const tabletY = 128 - (128 + (125 - 128) * 1.0752 * 1.12);
-  const defs = mark.match(/<defs>([\s\S]*?)<\/defs>/)[1];
-  const art = mark.match(/<g id="foreground">([\s\S]*?)<\/g><!-- foreground-end -->/)[1]
-    .replace(/<rect x="1" y="1" width="254"[^>]*\/>/, '')
-    // Match the reference's tall central-symbol presence without expanding
-    // the orbital ring into the tile's corner clearance.
-    .replace('scale(1 0.96)', 'scale(1.12 1.0752)');
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none"><defs>${defs}
+  const art = mark.match(/<g id="foreground">([\s\S]*?)<\/g><!-- foreground-end -->/)[1];
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none"><defs>
     <clipPath id="mac-mask"><path d="${macTile}"/></clipPath>
     <linearGradient id="mac-material" x1="128" y1="0" x2="128" y2="256" gradientUnits="userSpaceOnUse"><stop stop-color="#343434"/><stop offset=".45" stop-color="#252525"/><stop offset="1" stop-color="#101010"/></linearGradient>
     <!-- Layer a soft bevel under a fine specular edge, like Terminal's dark tile. -->
@@ -26,7 +17,7 @@ function macIcon(mark, material) {
     <linearGradient id="mac-bevel" x1="0" y1="0" x2="180" y2="256" gradientUnits="userSpaceOnUse"><stop stop-color="#fff" stop-opacity=".3"/><stop offset=".4" stop-color="#fff" stop-opacity=".06"/><stop offset=".75" stop-color="#000" stop-opacity=".12"/><stop offset="1" stop-color="#fff" stop-opacity=".12"/></linearGradient>
     <filter id="mac-edge-soften" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation=".65"/></filter>
     <filter id="mac-shadow" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="3" stdDeviation="2.2" flood-color="#000" flood-opacity=".5"/></filter>
-    </defs><g transform="translate(${(1024 - iconSize) / 2} ${(1024 - iconSize) / 2}) scale(${iconSize / 256})"><path d="${macTile}" fill="url(#mac-material)" filter="url(#mac-shadow)"/><g clip-path="url(#mac-mask)"><image href="${material}" width="256" height="256"/><g transform="translate(${tabletX} ${tabletY})">${art}</g><path d="${macTile}" stroke="url(#mac-bevel)" stroke-width="5" filter="url(#mac-edge-soften)"/><path d="${macTile}" stroke="url(#mac-edge)" stroke-width="1.6"/></g></g></svg>`;
+    </defs><g transform="translate(${(1024 - iconSize) / 2} ${(1024 - iconSize) / 2}) scale(${iconSize / 256})"><path d="${macTile}" fill="url(#mac-material)" filter="url(#mac-shadow)"/><g clip-path="url(#mac-mask)"><image href="${material}" width="256" height="256"/>${art}<path d="${macTile}" stroke="url(#mac-bevel)" stroke-width="5" filter="url(#mac-edge-soften)"/><path d="${macTile}" stroke="url(#mac-edge)" stroke-width="1.6"/></g></g></svg>`;
 }
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 640 }, deviceScaleFactor: 1 });
@@ -75,10 +66,9 @@ try {
    }, iconSize);
    await page.setContent(`<style>html,body{margin:0;width:1024px;height:1024px;overflow:hidden;background:transparent}svg{display:block;width:1024px;height:1024px}</style>${macIcon(mark, material)}`);
   await page.screenshot({ path: 'app/build/icon.png', omitBackground: true });
-   const defs = mark.match(/<defs>[\s\S]*?<\/defs>/)[0];
    const background = mark.match(/<g id="background">([\s\S]*?)<\/g><!-- background-end -->/)[1].replace(/ rx="[^"]*"/g, '');
-   const art = mark.match(/<g id="foreground">([\s\S]*?)<\/g><!-- foreground-end -->/)[1].replace(/<rect x="1" y="1" width="254"[^>]*\/>/, '');
-   const squareMark = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">${defs}${background}${art}</svg>`;
+   const art = mark.match(/<g id="foreground">([\s\S]*?)<\/g><!-- foreground-end -->/)[1];
+   const squareMark = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">${background}${art}</svg>`;
    await page.setContent(`<style>html,body{margin:0;background:#091123}svg{display:block;width:1024px;height:1024px}</style>${squareMark}`);
    await page.screenshot({ path: 'app/build/icon-ios.png' });
    await import('./render-android-icons.mjs');

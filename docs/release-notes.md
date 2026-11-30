@@ -1,8 +1,13 @@
-# OrbitalNote 1.0.0-beta.11
+# OrbitalNote 1.0.0-beta.12
 
 This is a prerelease of OrbitalNote 1.0.
 
 ## New in this beta
+
+- New outlined note and blue orbit logo. Desktop tiles retain their subtle depth; Android launcher artwork is flat and adapts to the device mask.
+- Heading asterisks in the formatted editor no longer depend on a cap-height calculation that can leave them invisible in older WebKit versions.
+
+## Included from beta.11
 
 - Open today's journal entry from the ribbon, command palette, or today's Calendar view. Choose the journal file in Settings; entries use ordinary Org date-tree headings.
 - Customize the ribbon with your preferred views and commands. Sidebar toggles stay in the top corners when notes are split.
