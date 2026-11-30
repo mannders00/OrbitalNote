@@ -1844,9 +1844,9 @@ async function insertContent(kind) {
 function showHeadingMenu(anchor = source) {
   if (!current() || view !== 'document') return;
   const actions = [
+    ['Edit task…', () => editTaskAtCursor(), 'Planning'], ['Task state…', () => headingAction('set-state')], ['Schedule work…', () => editTaskAtCursor('scheduled')], ['Set deadline…', () => editTaskAtCursor('deadline')], ['Set event date…', () => editTaskAtCursor('event')],
+    ['More task actions…', () => showActionMenu(anchor,'Task actions',[['Set priority…', () => headingAction('priority')],['Clock in / out', clockHeading]])],
     ['Properties…', () => headingAction('property'), 'Heading'], ['Tags…', () => headingAction('tags')], ['Add subheading…', () => headingAction('child')],
-    ['Task state…', () => headingAction('set-state'), 'Planning'], ['Schedule work…', () => editTaskAtCursor('scheduled')], ['Set deadline…', () => editTaskAtCursor('deadline')], ['Set event date…', () => editTaskAtCursor('event')],
-    ['More task actions…', () => showActionMenu(anchor,'Task actions',[['Edit task…', () => editTaskAtCursor()],['Set priority…', () => headingAction('priority')],['Clock in / out', clockHeading]])],
     ['Focus on heading', focusHeading, 'Outline'], ['Copy section link', () => headingAction('copy-link')], ['Fold / unfold', () => headingFoldCommand('toggle')],
     ['Move section…', () => showActionMenu(anchor,'Move section',[['Move up', () => editorCommand('move-up')],['Move down', () => editorCommand('move-down')],['Promote heading', () => editorCommand('promote')],['Demote heading', () => editorCommand('demote')]])],
   ];

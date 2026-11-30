@@ -1,8 +1,13 @@
-# OrbitalNote 1.0.0-beta.13
+# OrbitalNote 1.0.0-beta.14
 
 This is a prerelease of OrbitalNote 1.0.
 
 ## New in this beta
+
+- Heading actions stay next to the heading text, with the optional fold chevron to their left in both the editor and preview.
+- Heading actions now open with **Planning → Edit task…** as the first choice.
+
+## Included from beta.13
 
 - Updated graphite page and blue orbit icon with two bold note lines, making the page easier to recognize at launcher sizes.
 

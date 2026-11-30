@@ -120,7 +120,7 @@
 .heading-menu-button { position: absolute; left: -54px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; opacity: 0; border: 0; background: transparent; color: var(--muted); padding: 0; width: 26px; height: 28px; }
 .heading-menu-button:hover { background: var(--hover); color: var(--text); }
 /* Keep the compact menu's highlight centered on its dots. */
-.heading-gutter-anchor > .heading-menu-button { left: -46px; width: 18px; }
+.heading-gutter-anchor > .heading-menu-button { left: -18px; width: 18px; }
 .heading-menu-button { pointer-events: none; }
 .heading-menu-button:focus-visible { opacity: 1; pointer-events: auto; }
 .heading-actions-menu { position: fixed; margin: 0; padding: 5px; width: 220px; max-height: calc(100dvh - 16px); overflow: auto; }
@@ -463,9 +463,7 @@ main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: colu
 .editor-heading-fold[aria-expanded="true"] svg, .preview-heading-fold[aria-expanded="true"] svg { transform: rotate(90deg); }
 /* Anchor both controls to the first text line, including wrapped headings. */
 .heading-gutter-anchor, .editor-heading-control.heading-gutter-anchor { position: relative; display: inline-block; width: 0; height: 1cap; vertical-align: baseline; }
-.heading-gutter-anchor > :is(.editor-heading-fold, .preview-heading-fold) { left: -26px; right: auto; width: 26px; }
-.org-heading:not(:has(.editor-heading-fold)) .heading-menu-button,
-.ui-preview :is(h1,h2,h3,h4,h5,h6):not(:has(.preview-heading-fold)) .heading-menu-button { left: -18px; }
+.heading-gutter-anchor > :is(.editor-heading-fold, .preview-heading-fold) { left: -46px; right: auto; width: 26px; }
 /* A focused control keeps the entire group revealed, including after folding. */
 .org-heading:focus-within :is(.heading-menu-button, .editor-heading-fold),
 .ui-preview :is(h1,h2,h3,h4,h5,h6):has(.heading-gutter-anchor :focus) :is(.heading-menu-button, .preview-heading-fold) { opacity: 1; pointer-events: auto; }
@@ -1186,8 +1184,7 @@ dialog::backdrop { background: #0006; }
 @container (max-width: 600px) {
   .source-pane .cm-content.ui-source { padding-inline: 4px; }
   .ui-preview, .ui-panes[data-mode="preview"] .ui-preview { padding-inline: 8px; }
-  .org-heading, .ui-preview :is(h1,h2,h3,h4,h5,h6) { --heading-controls-space: 18px; }
-  .org-heading:has(.editor-heading-fold), .ui-preview :is(h1,h2,h3,h4,h5,h6):has(.preview-heading-fold) { --heading-controls-space: 46px; }
+  .org-heading, .ui-preview :is(h1,h2,h3,h4,h5,h6) { --heading-controls-space: 46px; }
   /* Shift only the active heading; hidden controls reserve no gutter. */
   .source-pane .org-heading:focus-within { padding-left: calc(4px + var(--heading-controls-space)); }
   .ui-preview :is(h1,h2,h3,h4,h5,h6):has(.heading-gutter-anchor :focus) { padding-left: var(--heading-controls-space); }

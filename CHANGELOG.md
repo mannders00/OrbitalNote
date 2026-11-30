@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.0.0-beta.14 — 2026-11-30
+
+- Put the optional fold chevron to the left of the heading action button and make Edit task the first action under Planning.
+
 ## 1.0.0-beta.13 — 2026-11-30
 
 - Update the app icon to the two-line graphite page and blue orbit design.
