@@ -30,6 +30,17 @@ import { setupSyncSettings } from './sync.js';
 
 document.documentElement.classList.toggle('native-android', !!window.OrbitalNoteAndroid);
 
+// Check the used size: some WebKit versions parse the expression but resolve
+// it to zero or evaluate it using the smaller badge's font.
+const headingProbe = document.createElement('span');
+headingProbe.style.cssText = 'position:absolute;visibility:hidden;font-size:32px;--heading-cap-px:tan(atan2(1cap,1px))';
+const badgeProbe = document.createElement('span');
+badgeProbe.style.cssText = 'display:inline-block;font-size:8px;height:calc(var(--heading-cap-px) * 1px)';
+headingProbe.append(badgeProbe);
+document.body.append(headingProbe);
+document.documentElement.classList.toggle('measured-heading-cap', badgeProbe.offsetHeight > 12 && CSS.supports('vertical-align', 'calc(1px - .5lh)'));
+headingProbe.remove();
+
 for (const event of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(event, () => {
   document.querySelectorAll('.preview-jump-highlight').forEach(el => el.classList.remove('preview-jump-highlight'));
 }, { passive: true });

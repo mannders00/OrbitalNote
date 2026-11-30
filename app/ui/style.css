@@ -462,7 +462,7 @@ main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: colu
 }
 .editor-heading-fold[aria-expanded="true"] svg, .preview-heading-fold[aria-expanded="true"] svg { transform: rotate(90deg); }
 /* Anchor both controls to the first text line, including wrapped headings. */
-.heading-gutter-anchor, .editor-heading-control.heading-gutter-anchor { position: relative; display: inline-block; width: 0; height: 1cap; vertical-align: baseline; }
+.heading-gutter-anchor, .editor-heading-control.heading-gutter-anchor { position: relative; display: inline-block; width: 0; height: .72em; height: 1cap; vertical-align: baseline; }
 .heading-gutter-anchor > :is(.editor-heading-fold, .preview-heading-fold) { left: -46px; right: auto; width: 26px; }
 /* A focused control keeps the entire group revealed, including after folding. */
 .org-heading:focus-within :is(.heading-menu-button, .editor-heading-fold),
@@ -667,14 +667,17 @@ main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: colu
 }
 /* Align the center of each badge box to the title's capital letters. */
 :is(.org-heading, .prose :is(h1,h2,h3,h4,h5,h6)) :is(.task-state, .heading-clock-status, .note-tag) {
-  contain: layout; overflow: hidden; vertical-align: calc(var(--heading-text-center) - .5lh - 2px);
+  contain: layout; overflow: hidden; vertical-align: middle;
 }
 /* A native button can synthesize its baseline at the content edge rather
    than the border edge. Put the same breathing room inside its line box. */
 .prose :is(h1,h2,h3,h4,h5,h6) button.task-state {
   padding-block: 0; line-height: calc(1.5em + 4px);
-  vertical-align: calc(var(--heading-text-center) - .5lh);
 }
+.measured-heading-cap :is(.org-heading, .prose :is(h1,h2,h3,h4,h5,h6)) :is(.task-state, .heading-clock-status, .note-tag) {
+  vertical-align: calc(var(--heading-text-center) - .5lh - 2px);
+}
+.measured-heading-cap .prose :is(h1,h2,h3,h4,h5,h6) button.task-state { vertical-align: calc(var(--heading-text-center) - .5lh); }
 /* Leave the editable stars on their natural baseline for CodeMirror's caret.
    Draw the full-width markers over them at the same optical center as TODO. */
 .source-pane .org-heading .org-marker {
@@ -696,7 +699,8 @@ main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: colu
 .prose .task-state.org-done { color: var(--done); }
 .prose .task-state:hover { background: color-mix(in srgb, currentColor 16%, transparent); }
 .monospace-mode .ui-preview .task-state { font-size: 1em; }
-.prose .priority { font-size: .65em; color: var(--muted); font-weight: 500; vertical-align: calc(var(--heading-text-center) - .5cap); }
+.prose .priority { font-size: .65em; color: var(--muted); font-weight: 500; vertical-align: middle; }
+.measured-heading-cap .prose .priority { vertical-align: calc(var(--heading-text-center) - .5cap); }
 .prose .tags { font-size: 11px; color: var(--muted); font-weight: 400; letter-spacing: 0; }
 .prose .tags > span { display: inline-block; background: var(--side); border-radius: 4px; padding: .1em .45em; }
 .prose .timestamp { font-size: 13px; color: var(--muted); }

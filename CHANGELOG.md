@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.0.0-beta.15 — 2026-11-30
+
+- Add a fallback for heading badge alignment on older WebKit versions in edit and preview modes.
+
 ## 1.0.0-beta.14 — 2026-11-30
 
 - Put the optional fold chevron to the left of the heading action button and make Edit task the first action under Planning.

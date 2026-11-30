@@ -1,8 +1,12 @@
-# OrbitalNote 1.0.0-beta.14
+# OrbitalNote 1.0.0-beta.15
 
 This is a prerelease of OrbitalNote 1.0.
 
 ## New in this beta
+
+- Center TODO badges in both the editor and preview when WebKit cannot measure the heading font reliably. Systems that support the precise alignment keep their existing appearance.
+
+## Included from beta.14
 
 - Heading actions stay next to the heading text, with the optional fold chevron to their left in both the editor and preview.
 - Heading actions now open with **Planning → Edit task…** as the first choice.
