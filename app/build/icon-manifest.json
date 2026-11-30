@@ -1,14 +1,14 @@
 {
-  "app/ui/mark.svg": "b1b533e11a23e4c410dedf9e1ae17ca87f816c6a55bad6feebb4d393dc0b5ded",
+  "app/ui/mark.svg": "f17f40b0edb770dd7ffd307e6042ba5840d29cd2566bab7f48a9ab9a94f3f373",
   "scripts/render-brand.mjs": "053a3e062efb4f1654f1d3a67f451771b78a0c3bd908f5db3c4338dfbdf495d6",
   "scripts/render-android-icons.mjs": "3c7130c7ac63fd3d65a26bde5ab57ac741eef78a87453e25b33f14a2e2841b57",
-  "app/build/icon.png": "e27560f4eb04fd4f81a92aff8cbb007b2a7b09f3aa2dec9ce7be3b9535d54e60",
-  "app/build/icon-ios.png": "3daaf1996872a806c701def8aa1685c7e5f28cd87399070965002ab61042c93b",
+  "app/build/icon.png": "100a5a053c5334335a6e31c9b3ad452e1632743e48c5a994957e21be7074c55e",
+  "app/build/icon-ios.png": "009a792dc6902e6bf42716f11fafaa01e34225c6033485fe7274f30d3759c5a1",
   "app/build/android/res/drawable-nodpi/ic_launcher_background.png": "217aa2de47c708dc767044a02904ce9a06f09303bd012d1b240184a05a100d88",
-  "app/build/android/res/drawable-nodpi/ic_launcher_foreground.png": "eb675f06c657ee282208605d0dbae84867a1f2ebc0109462d535707ffe0f12bc",
-  "app/build/android/res/mipmap-mdpi/ic_launcher.png": "5064ec2b047dacdfeb31d3d2b7976e5ae5e0789545e90411edff454a2a9b73b1",
-  "app/build/android/res/mipmap-hdpi/ic_launcher.png": "d143e3b31baf9ee2920fe1aa5448cb01c4a2fdf6892a807bd88566ebf15ec74f",
-  "app/build/android/res/mipmap-xhdpi/ic_launcher.png": "f3bbcabae97d168879df4da501103af5386c1b72045a67a49723a26b7ac5f1aa",
-  "app/build/android/res/mipmap-xxhdpi/ic_launcher.png": "bbc5fe0b7a78f38145a19cc31ae844816f75a309cc149fe1613bc9cd41666a58",
-  "app/build/android/res/mipmap-xxxhdpi/ic_launcher.png": "d7f2a123f5740164b067f3f30b578f62e8d5b8382712a8a4eca014f3de87bb2b"
+  "app/build/android/res/drawable-nodpi/ic_launcher_foreground.png": "273b903ce0bd89d28d42087dbeede6927f0b64a7027906434290c3179def8cd2",
+  "app/build/android/res/mipmap-mdpi/ic_launcher.png": "bd18ea64a6ec58f245fcd8f4f0093d1973ace63f2336ee435aed3f5fcf0b32f7",
+  "app/build/android/res/mipmap-hdpi/ic_launcher.png": "27488fc10e08df767f54fdf168925570f431e53c3288557e04fa48222ba98332",
+  "app/build/android/res/mipmap-xhdpi/ic_launcher.png": "b235a25a446be888d4a9e0195094e75252d44bcdadbe666e5f4ff78a2e575698",
+  "app/build/android/res/mipmap-xxhdpi/ic_launcher.png": "847f46b217a9e452bd7fdebd351dfea7eed8058f221fc8e733611688dbc2d216",
+  "app/build/android/res/mipmap-xxxhdpi/ic_launcher.png": "314e92144214ce9d72216e737b5cbd36e5eb5fbefce3af6bec12ac23285a47f4"
 }

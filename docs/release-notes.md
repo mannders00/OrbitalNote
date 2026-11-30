@@ -1,8 +1,12 @@
-# OrbitalNote 1.0.0-beta.12
+# OrbitalNote 1.0.0-beta.13
 
 This is a prerelease of OrbitalNote 1.0.
 
 ## New in this beta
+
+- Updated graphite page and blue orbit icon with two bold note lines, making the page easier to recognize at launcher sizes.
+
+## Included from beta.12
 
 - New outlined note and blue orbit logo. Desktop tiles retain their subtle depth; Android launcher artwork is flat and adapts to the device mask.
 - Heading asterisks in the formatted editor no longer depend on a cap-height calculation that can leave them invisible in older WebKit versions.

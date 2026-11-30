@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.0.0-beta.13 — 2026-11-30
+
+- Update the app icon to the two-line graphite page and blue orbit design.
+
 ## 1.0.0-beta.12 — 2026-11-30
 
 - Replace the app icon with a flat outlined note and blue orbit, keeping shading on the desktop tile.
