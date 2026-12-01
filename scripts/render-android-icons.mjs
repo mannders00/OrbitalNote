@@ -21,11 +21,11 @@ try {
     await page.screenshot({ path, omitBackground: true });
   }
   await render(`${root}/drawable-nodpi/ic_launcher_background.png`, 432, background);
-  // Android crops a 108dp layer to a nominal 72dp launcher viewport. Account
-  // for that 1.5x apparent zoom: .68 replaces .85 for 20% smaller foreground art.
-  await render(`${root}/drawable-nodpi/ic_launcher_foreground.png`, 432, inset(.68));
+  // Android crops the centered 108dp layer to a 72dp launcher viewport.
+  // Leave room for the page corners and orbit inside a circular mask.
+  await render(`${root}/drawable-nodpi/ic_launcher_foreground.png`, 432, inset(.60));
   for (const [density, size] of [['mdpi',48],['hdpi',72],['xhdpi',96],['xxhdpi',144],['xxxhdpi',192]]) {
-    await render(`${root}/mipmap-${density}/ic_launcher.png`, size, background + inset(.9));
+    await render(`${root}/mipmap-${density}/ic_launcher.png`, size, background + inset(.80));
   }
   console.log('Rendered Android adaptive layers and five opaque legacy launcher sizes.');
 } finally { await browser.close(); }

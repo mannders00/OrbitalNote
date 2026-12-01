@@ -462,7 +462,7 @@ main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: colu
 }
 .editor-heading-fold[aria-expanded="true"] svg, .preview-heading-fold[aria-expanded="true"] svg { transform: rotate(90deg); }
 /* Anchor both controls to the first text line, including wrapped headings. */
-.heading-gutter-anchor, .editor-heading-control.heading-gutter-anchor { position: relative; display: inline-block; width: 0; height: .72em; height: 1cap; vertical-align: baseline; }
+.heading-gutter-anchor, .editor-heading-control.heading-gutter-anchor { position: relative; display: inline-block; width: 0; height: 1em; }
 .heading-gutter-anchor > :is(.editor-heading-fold, .preview-heading-fold) { left: -46px; right: auto; width: 26px; }
 /* A focused control keeps the entire group revealed, including after folding. */
 .org-heading:focus-within :is(.heading-menu-button, .editor-heading-fold),
@@ -652,32 +652,16 @@ main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: colu
 .prose .todo { display: inline-block; color: var(--accent); background: color-mix(in srgb, currentColor 9%, transparent); border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 5px; padding: .15em .5em; margin-right: .3em; font-size: 11px; line-height: 1.5; font-weight: 600; letter-spacing: .025em; vertical-align: middle; }
 .prose .status-todo { color: var(--todo); }
 .prose .status-done { color: var(--done); }
-/* Pass the heading's cap height to its smaller inline controls as a unitless
-   ratio. WebKit applies page zoom twice to inherited registered lengths. */
-@property --heading-cap-px { syntax: "<number>"; inherits: true; initial-value: 0; }
-.task-heading-title { position: relative; top: -.1em; }
-.source-pane .org-heading, .prose :is(h1,h2,h3,h4,h5,h6) {
-  --heading-cap-px: tan(atan2(1cap, 1px));
-  --heading-text-center: calc(var(--heading-cap-px) * .5px);
-}
 .prose .task-state, .source-pane .org-heading .task-state, .agenda-row > .task-state {
   display: inline-block; overflow: hidden; padding: 2px 7px; border: 0; border-radius: 5px;
   background: color-mix(in srgb, currentColor 12%, transparent); font-size: 11px;
   font-weight: 600; line-height: 1.5; letter-spacing: .025em;
 }
-/* Align the center of each badge box to the title's capital letters. */
-:is(.org-heading, .prose :is(h1,h2,h3,h4,h5,h6)) :is(.task-state, .heading-clock-status, .note-tag) {
-  contain: layout; overflow: hidden; vertical-align: middle;
+/* Use the same inline alignment point for the title and its controls. The
+   title can wrap naturally; the leading controls stay on its first line. */
+:is(.org-heading, .prose :is(h1,h2,h3,h4,h5,h6)) :is(.task-heading-title, .heading-gutter-anchor, .task-state, .heading-clock-status, .priority, .tags) {
+  vertical-align: middle;
 }
-/* A native button can synthesize its baseline at the content edge rather
-   than the border edge. Put the same breathing room inside its line box. */
-.prose :is(h1,h2,h3,h4,h5,h6) button.task-state {
-  padding-block: 0; line-height: calc(1.5em + 4px);
-}
-.measured-heading-cap :is(.org-heading, .prose :is(h1,h2,h3,h4,h5,h6)) :is(.task-state, .heading-clock-status, .note-tag) {
-  vertical-align: calc(var(--heading-text-center) - .5lh - 2px);
-}
-.measured-heading-cap .prose :is(h1,h2,h3,h4,h5,h6) button.task-state { vertical-align: calc(var(--heading-text-center) - .5lh); }
 /* Leave the editable stars on their natural baseline for CodeMirror's caret.
    Draw the full-width markers over them at the same optical center as TODO. */
 .source-pane .org-heading .org-marker {
@@ -687,7 +671,7 @@ main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: colu
   content: ""; display: inline-block; pointer-events: none;
   width: calc(var(--heading-stars) * 1ch); margin-left: calc(var(--heading-stars) * -1ch);
   /* Older WebKit uses the em fallback when it doesn't recognize cap units. */
-  height: .72em; height: 1cap; vertical-align: baseline;
+  height: .72em; height: 1cap; vertical-align: middle;
   background: left center / 1ch 100% repeat-x url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1v14M2 4.5l12 7M2 11.5l12-7' stroke='%23888' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 @media (forced-colors: active) {
@@ -700,7 +684,6 @@ main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: colu
 .prose .task-state:hover { background: color-mix(in srgb, currentColor 16%, transparent); }
 .monospace-mode .ui-preview .task-state { font-size: 1em; }
 .prose .priority { font-size: .65em; color: var(--muted); font-weight: 500; vertical-align: middle; }
-.measured-heading-cap .prose .priority { vertical-align: calc(var(--heading-text-center) - .5cap); }
 .prose .tags { font-size: 11px; color: var(--muted); font-weight: 400; letter-spacing: 0; }
 .prose .tags > span { display: inline-block; background: var(--side); border-radius: 4px; padding: .1em .45em; }
 .prose .timestamp { font-size: 13px; color: var(--muted); }

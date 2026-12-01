@@ -1,8 +1,13 @@
-# OrbitalNote 1.0.0-beta.15
+# OrbitalNote 1.0.0-beta.16
 
 This is a prerelease of OrbitalNote 1.0.
 
 ## New in this beta
+
+- Align heading controls, task badges, and titles on the first line in both editor and preview, including when the title wraps.
+- Give the Android launcher icon more padding so the page and orbit sit farther from the edge of circular masks.
+
+## Included from beta.15
 
 - Center TODO badges in both the editor and preview when WebKit cannot measure the heading font reliably. Systems that support the precise alignment keep their existing appearance.
 

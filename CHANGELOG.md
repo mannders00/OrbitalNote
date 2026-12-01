@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 1.0.0-beta.16 — 2026-11-30
+
+- Use shared first-line alignment for task headings in editor and preview.
+- Increase padding around the Android launcher artwork.
+
 ## 1.0.0-beta.15 — 2026-11-30
 
 - Add a fallback for heading badge alignment on older WebKit versions in edit and preview modes.
