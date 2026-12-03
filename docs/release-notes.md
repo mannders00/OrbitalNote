@@ -1,8 +1,14 @@
-# OrbitalNote 1.0.0-beta.16
+# OrbitalNote 1.0.0-beta.17
 
 This is a prerelease of OrbitalNote 1.0.
 
 ## New in this beta
+
+- Click or tap a preview title to fold. In formatted source, click the heading stars or Cmd/Ctrl-click the title; plain title clicks still place the caret.
+- Open preview heading actions with Cmd/Ctrl-click, or change the shortcut in Settings. On touch devices you can optionally replace the actions button with a long-press on the preview title or source stars.
+- New soft white writing bars app icon and updated horizontal spacing in the editable note header.
+
+## Included from beta.16
 
 - Align heading controls, task badges, and titles on the first line in both editor and preview, including when the title wraps.
 - Give the Android launcher icon more padding so the page and orbit sit farther from the edge of circular masks.

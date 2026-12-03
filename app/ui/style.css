@@ -425,8 +425,8 @@ main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: colu
 .shortcut-tools { display: flex; gap: 10px; flex-wrap: wrap; margin: 16px 0; }
 .shortcut-row { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(100px, 180px) auto; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
 .shortcut-row button { min-height: 34px; font-size: 12px; }
-.editor-heading-fold, .preview-heading-fold { display: inline-flex; align-items: center; justify-content: center; width: 26px; min-height: 28px; padding: 0; margin-right: 5px; border: 0; background: transparent; color: var(--muted); font: 16px/1 sans-serif; vertical-align: middle; cursor: pointer; }
-.editor-heading-fold:hover, .preview-heading-fold:hover { background: var(--hover); color: var(--text); }
+.editor-heading-fold { display: inline-flex; align-items: center; justify-content: center; width: 26px; min-height: 28px; padding: 0; margin-right: 5px; border: 0; background: transparent; color: var(--muted); font: 16px/1 sans-serif; vertical-align: middle; cursor: pointer; }
+.editor-heading-fold:hover { background: var(--hover); color: var(--text); }
 .editor-heading-control { display: inline-block; width: 0; height: 1em; padding: 0; border: 0; vertical-align: text-bottom; }
 .source-pane .cm-line.org-jump-highlight, .ui-preview .preview-jump-highlight { background: color-mix(in srgb, #f4cb42 28%, transparent); }
 .org-heading.org-clocked, .ui-preview .org-clocked { box-shadow: none; }
@@ -446,27 +446,33 @@ main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: colu
 .source-pane .cm-editor .cm-content .cm-foldPlaceholder { background: none; border: 0; border-radius: 0; box-shadow: none; color: inherit; font: inherit; padding: 0 .2em; cursor: pointer; }
 .source-pane .cm-editor .cm-content .cm-foldPlaceholder.editor-metadata-placeholder { margin: 0; padding: 0; }
 .ui-preview .preview-heading-ellipsis { background: none; border: 0; color: inherit; font: inherit; padding: 0 .2em; cursor: pointer; }
+.preview-title-disclosure { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); padding: 0; border: 0; }
+.preview-title-disclosure + .preview-heading-title { cursor: pointer; }
+.preview-title-disclosure:focus-visible + .preview-heading-title { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (hover: hover) {
+  .preview-title-disclosure + .preview-heading-title:hover:not(:has(a:hover)) { text-decoration: underline; }
+}
 .org-heading, .ui-preview :is(h1,h2,h3,h4,h5,h6) { position: relative; }
-.editor-heading-fold, .preview-heading-fold { position: absolute; right: 100%; top: 50%; transform: translateY(-50%); width: 23px; height: 28px; margin: 0; opacity: 0; transition: opacity .12s; }
-.org-heading .editor-heading-fold, .preview-heading-fold { pointer-events: none; }
-.editor-heading-fold:focus-visible, .preview-heading-fold:focus-visible { opacity: 1; pointer-events: auto; }
+.editor-heading-fold { position: absolute; right: 100%; top: 50%; transform: translateY(-50%); width: 23px; height: 28px; margin: 0; opacity: 0; transition: opacity .12s; }
+.org-heading .editor-heading-fold { pointer-events: none; }
+.editor-heading-fold:focus-visible { opacity: 1; pointer-events: auto; }
 @media (hover: hover) {
   /* Include the empty gutter and gaps between controls in the heading's hover area. */
   .heading-gutter-anchor:has(> .heading-menu-button)::before { content: ''; position: absolute; left: -46px; top: 50%; transform: translateY(-50%); width: 46px; height: 28px; }
   .org-heading:is(:hover, :focus-within) :is(.heading-menu-button, .editor-heading-fold),
-  .ui-preview :is(h1,h2,h3,h4,h5,h6):hover :is(.heading-menu-button, .preview-heading-fold) { opacity: 1; pointer-events: auto; }
+  .ui-preview :is(h1,h2,h3,h4,h5,h6):hover .heading-menu-button { opacity: 1; pointer-events: auto; }
 }
 @media (hover: none) {
   .org-heading-current :is(.heading-menu-button, .editor-heading-fold),
-  .heading-controls-visible :is(.heading-menu-button, .preview-heading-fold) { opacity: 1; pointer-events: auto; }
+  .ui-preview .heading-gutter-anchor > .heading-menu-button { opacity: 1; pointer-events: auto; width: 36px; height: 40px; left: -36px; }
 }
-.editor-heading-fold[aria-expanded="true"] svg, .preview-heading-fold[aria-expanded="true"] svg { transform: rotate(90deg); }
+.editor-heading-fold[aria-expanded="true"] svg { transform: rotate(90deg); }
 /* Anchor both controls to the first text line, including wrapped headings. */
 .heading-gutter-anchor, .editor-heading-control.heading-gutter-anchor { position: relative; display: inline-block; width: 0; height: 1em; }
-.heading-gutter-anchor > :is(.editor-heading-fold, .preview-heading-fold) { left: -46px; right: auto; width: 26px; }
+.heading-gutter-anchor > .editor-heading-fold { left: -46px; right: auto; width: 26px; }
 /* A focused control keeps the entire group revealed, including after folding. */
 .org-heading:focus-within :is(.heading-menu-button, .editor-heading-fold),
-.ui-preview :is(h1,h2,h3,h4,h5,h6):has(.heading-gutter-anchor :focus) :is(.heading-menu-button, .preview-heading-fold) { opacity: 1; pointer-events: auto; }
+.ui-preview :is(h1,h2,h3,h4,h5,h6):focus-within .heading-menu-button { opacity: 1; pointer-events: auto; }
 .task-hover { position: relative; display: inline; }
 .task-hover-edit { position: absolute; bottom: calc(100% - 2px); left: 0; z-index: 10; white-space: nowrap; padding: 5px 10px; font: 12px/1.5 -apple-system, sans-serif; box-shadow: 0 4px 16px var(--shadow); visibility: hidden; }
 .org-heading:hover .task-hover-edit, .task-hover:focus-within .task-hover-edit { visibility: visible; }
@@ -616,6 +622,7 @@ main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: colu
 .note-front .note-description { display: block; margin: .45em 0; padding: 0; color: var(--muted); font: inherit; }
 .note-details { display: grid; gap: 2px; margin-top: .75em; font: 13px/1.5 system-ui,sans-serif; }
 .note-details .note-detail { display: grid; grid-template-columns: minmax(70px, 6.5em) 1fr; align-items: baseline; gap: 8px; padding: 3px 0; }
+.note-front :is(.note-detail, .note-headline, .note-description) { padding-inline: 4px; }
 .note-detail > span, .org-field-label { color: var(--muted); }
 .note-detail strong { font-weight: 450; }
 .note-tag, .prose .tags > .note-tag { display: inline-block; padding: 2px 7px; border-radius: 5px; background: color-mix(in srgb, var(--tag-ink) 16%, transparent); color: color-mix(in srgb, var(--tag-ink) 55%, var(--text)); font: 500 11px/1.5 system-ui,sans-serif; letter-spacing: .02em; }
@@ -674,6 +681,10 @@ main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: colu
   height: .72em; height: 1cap; vertical-align: middle;
   background: left center / 1ch 100% repeat-x url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1v14M2 4.5l12 7M2 11.5l12-7' stroke='%23888' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
 }
+.org-marker[role="button"] { cursor: pointer; }
+.heading-fold-modifier .source-fold-title:hover:not(:has(.org-link:hover)) { text-decoration: underline; cursor: pointer; }
+.org-marker[role="button"]:is(:hover, :focus-visible) { box-shadow: inset 0 -1px var(--muted); }
+.org-marker[role="button"]:focus-visible { outline: 1px solid var(--accent); }
 @media (forced-colors: active) {
   .source-pane .org-heading .org-marker { color: CanvasText; }
   .source-pane .org-heading .org-marker::after { content: none; }
@@ -1174,17 +1185,24 @@ dialog::backdrop { background: #0006; }
   .org-heading, .ui-preview :is(h1,h2,h3,h4,h5,h6) { --heading-controls-space: 46px; }
   /* Shift only the active heading; hidden controls reserve no gutter. */
   .source-pane .org-heading:focus-within { padding-left: calc(4px + var(--heading-controls-space)); }
-  .ui-preview :is(h1,h2,h3,h4,h5,h6):has(.heading-gutter-anchor :focus) { padding-left: var(--heading-controls-space); }
+  .ui-preview [data-source-heading] { padding-left: 18px; }
   @media (hover: hover) {
     .source-pane .org-heading:hover { padding-left: calc(4px + var(--heading-controls-space)); }
-    .ui-preview :is(h1,h2,h3,h4,h5,h6):hover { padding-left: var(--heading-controls-space); }
   }
   @media (hover: none) {
     .source-pane .org-heading-current { padding-left: calc(4px + var(--heading-controls-space)); }
-    .ui-preview .heading-controls-visible { padding-left: var(--heading-controls-space); }
+    .ui-preview [data-source-heading] { --heading-controls-space: 36px; padding-left: var(--heading-controls-space); }
   }
 }
 .ui-preview { overflow-anchor: none; }
+@media (hover: none) {
+  html[data-touch-heading-hold="true"] .heading-gutter-anchor > .heading-menu-button:not(:focus-visible) { opacity: 0; pointer-events: none; }
+  html[data-touch-heading-hold="true"] :is(.preview-heading-title, .org-heading .org-marker) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  html[data-touch-heading-hold="true"] .preview-heading-title a { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+  @container (max-width: 600px) {
+    html[data-touch-heading-hold="true"] .ui-preview [data-source-heading]:not(:has(.heading-menu-button:focus-visible)) { padding-left: 0; }
+  }
+}
 
 /* Planner chrome stays compact; the calendar owns both scroll axes so its
    controls remain reachable, including in narrow and stacked tab groups. */

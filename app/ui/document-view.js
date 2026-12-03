@@ -15,7 +15,7 @@ export function createDocumentView(surface, editor) {
     if (matchMedia('(hover: hover)').matches) return;
     // Task states, links, and heading controls retain their own actions.
     if (event.target.closest('button, a, input, [role="button"]')) return;
-    const heading = event.target.closest('.preview-list-label, [data-source-heading]');
+    const heading = event.target.closest('.preview-list-label');
     const reveal = heading && !heading.classList.contains('heading-controls-visible');
     preview.querySelectorAll('.heading-controls-visible').forEach(el => el.classList.remove('heading-controls-visible'));
     if (reveal) heading.classList.add('heading-controls-visible');
@@ -34,7 +34,7 @@ export function createDocumentView(surface, editor) {
     const lists = new Map(editor.listRanges().map(h => [h.start, h]));
     for (const button of preview.querySelectorAll('.preview-list-fold')) button.updateFold(!!lists.get(Number(button.dataset.listStart))?.folded);
     const folds = new Set(editor.getHeadingFolds());
-    for (const heading of preview.querySelectorAll('[data-source-heading]')) heading.querySelector('.preview-heading-fold')?.updateFold(folds.has(Number(heading.dataset.sourceHeading)), false);
+    for (const heading of preview.querySelectorAll('[data-source-heading]')) heading.updateFold?.(folds.has(Number(heading.dataset.sourceHeading)), false);
     const focus = editor.getFocusRange();
     if (focus) {
       const heading = preview.querySelector(`[data-source-heading="${focus.from}"]`);

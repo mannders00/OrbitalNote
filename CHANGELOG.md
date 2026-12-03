@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 1.0.0-beta.17 — 2026-12-03
+
+- Fold headings from their titles in preview, or from the stars or a Cmd/Ctrl-click on the title in formatted source.
+- Add configurable preview heading shortcuts and optional long-press heading actions on touch devices.
+- Update the app icon and add a small horizontal inset to the editable note header.
+
 ## 1.0.0-beta.16 — 2026-11-30
 
 - Use shared first-line alignment for task headings in editor and preview.

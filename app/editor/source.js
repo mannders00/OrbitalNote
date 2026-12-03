@@ -159,9 +159,12 @@ function decorateTags(ranges, value, start) {
   }
 }
 
+const starPointer = matchMedia('(hover: hover) and (pointer: fine)');
+const inputModeChanged = StateEffect.define();
 function decorations(state, onlyLine = 0) {
   const ranges = [], source = onlyLine ? state.doc.line(onlyLine).text : state.doc.toString();
   const headings = onlyLine ? [] : headingRanges(source), clocked = new Set();
+  const starFolds = new Map();
   for (const [index, heading] of headings.entries()) {
     if (/^[ \t]*CLOCK:\s*\[[^\]\n]+\][ \t]*$/m.test(source.slice(heading.start, headings[index+1]?.start ?? source.length))) {
       clocked.add(heading.start);
@@ -170,7 +173,14 @@ function decorations(state, onlyLine = 0) {
       const folded = isFolded(state, heading.from);
       if (!hidden) ranges.push(Decoration.widget({ widget: new ClockStatus(), side: folded ? 1 : -1 }).range(folded ? heading.to : heading.from));
     }
-    if (heading.to > heading.from && source.slice(heading.from, heading.to).trim()) ranges.push(Decoration.widget({ widget: new HeadingFold(heading, isFolded(state, heading.from)), side: -2 }).range(heading.start));
+    if (heading.to > heading.from && source.slice(heading.from, heading.to).trim()) {
+      const collapsed = isFolded(state, heading.from);
+      if (starPointer.matches) starFolds.set(heading.start, {
+        role: 'button', tabindex: '0', 'aria-expanded': String(!collapsed),
+        'aria-label': `${collapsed ? 'Expand' : 'Collapse'} heading: ${heading.title}`,
+      });
+      else ranges.push(Decoration.widget({ widget: new HeadingFold(heading, collapsed), side: -2 }).range(heading.start));
+    }
   }
   for (const range of onlyLine ? [] : metadataRanges(source)) {
     ranges.push(Decoration.widget({ widget: new MetadataFold(range, isFolded(state, range.from)), side: -2 }).range(range.start));
@@ -228,16 +238,18 @@ function decorations(state, onlyLine = 0) {
       inFileHeader = false;
       ranges.push(Decoration.widget({ widget: new HeadingMenu(n), side: -3 }).range(line.from));
       ranges.push(Decoration.line({ class: `org-heading org-h${Math.min(heading[1].length, 6)}${clocked.has(line.from) ? ' org-clocked' : ''}` }).range(line.from));
-      ranges.push(Decoration.mark({ class: 'org-marker', attributes: { style: `--heading-stars: ${heading[1].length}` } }).range(line.from, line.from + heading[1].length));
+      ranges.push(Decoration.mark({ class: 'org-marker', attributes: { style: `--heading-stars: ${heading[1].length}`, ...starFolds.get(line.from) } }).range(line.from, line.from + heading[1].length));
       const tags = headingTags.exec(text);
-      if (states.has(heading[2])) {
+      const taskTitle = states.has(heading[2]);
+      if (taskTitle) {
         const at = line.from + text.indexOf(heading[2], heading[1].length);
         ranges.push(Decoration.mark({ class: `task-state ${done.has(heading[2]) ? 'org-done' : 'org-todo'}`, attributes: { role: 'button', tabindex: '0', 'data-task-line': String(n), 'aria-label': `${done.has(heading[2]) ? 'Reopen' : 'Complete'} task: ${heading[2]}` } }).range(at, at + heading[2].length));
-        const afterState = heading[0].length;
-        const priority = /^\[#[^\]]+\]\s*/.exec(text.slice(afterState));
-        const start = afterState + (priority?.[0].length || 0), end = tags?.index ?? text.length;
-        if (start < end) ranges.push(Decoration.mark({ class: 'task-heading-title' }).range(line.from + start, line.from + end));
       }
+      const prefix = taskTitle ? heading[0].length : text.match(/^\*+\s+/)[0].length;
+      const priority = /^\[#[^\]]+\]\s*/.exec(text.slice(prefix));
+      const start = prefix + (priority?.[0].length || 0), end = tags?.index ?? text.length;
+      const titleClasses = [taskTitle && 'task-heading-title', starFolds.has(line.from) && 'source-fold-title'].filter(Boolean);
+      if (start < end && titleClasses.length) ranges.push(Decoration.mark({ class: titleClasses.join(' ') }).range(line.from + start, line.from + end));
       if (tags) decorateTags(ranges, tags[1], line.from + tags.index + tags[0].indexOf(':'));
     }
     if (/^\s*(#\+|:)/.test(text) && text.length) {
@@ -280,6 +292,7 @@ function decorations(state, onlyLine = 0) {
   return Decoration.set(ranges, true);
 }
 function updateDecorations(value, tr) {
+  if (tr.effects.some(effect => effect.is(inputModeChanged))) return decorations(tr.state);
   if (!tr.docChanged) return foldedRanges(tr.startState) !== foldedRanges(tr.state) ? decorations(tr.state) : value;
   // Ordinary single-line prose edits cannot change Org structure. Map existing
   // decorations and re-tokenize that line, rather than scanning the entire file.
@@ -469,6 +482,13 @@ export function createEditor(host, getLinkNotes = () => ({ files: [] })) {
   const numbers = new Compartment(), vi = new Compartment(), presentation = new Compartment();
   const liveStyles = [formattedStyle, orgStyle, collapsedLinks(orgStyle), atomicFieldLabels];
   let rawSource = false;
+  let foldPress;
+  const foldStar = '.org-marker[role="button"]';
+  function toggleHeading(view, marker, recursive) {
+    const start = view.state.doc.lineAt(view.posAtDOM(marker)).from;
+    const heading = headingRanges(view.state.doc.toString()).find(h => h.start === start);
+    return heading && foldHeading(view, heading, undefined, recursive);
+  }
   let viAdapter;
   const extensions = [editorFocused.init(() => host.contains(document.activeElement)), EditorView.domEventObservers({ focus: syncEditorFocus, blur: syncEditorFocus }),
     vi.of([]), history(), drawSelection(), EditorView.lineWrapping, headerDivider, jumpHighlight, currentHeading, noteSearch, headingFocus, noteLinkCompletion(getLinkNotes),
@@ -497,16 +517,31 @@ export function createEditor(host, getLinkNotes = () => ({ files: [] })) {
     } }),
     foldService.of((state, from) => [...headingRanges(state.doc.toString()), ...listRanges(state.doc.toString()), ...metadataRanges(state.doc.toString())].find(h => h.start === from && h.to > h.from) || null),
     presentation.of(liveStyles),
-    EditorView.domEventHandlers({ mousedown(event, view) {
+    EditorView.domEventHandlers({ pointerdown(event) {
+      const target = event.target.closest(foldStar) || (primaryModifier(event) && !event.altKey && !event.shiftKey && event.target.closest('.source-fold-title'));
+      const inlineControl = event.target.closest('a, button, [role="checkbox"], [data-checkbox-line], .org-link');
+      foldPress = event.button === 0 && target && !inlineControl ? { x: event.clientX, y: event.clientY, target } : null;
+      return false;
+    }, pointermove(event) {
+      if (foldPress && Math.hypot(event.clientX - foldPress.x, event.clientY - foldPress.y) > 4) foldPress = null;
+      return false;
+    }, pointercancel() { foldPress = null; return false; }, mousedown(event, view) {
       if (primaryModifier(event)) {
         const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
         if (pos != null) {
           const link = linkAt(view.state, pos);
-          if (link) { event.preventDefault(); view.contentDOM.dispatchEvent(new CustomEvent('follow-link', { bubbles: true, detail: { target: link.target } })); return true; }
+          if (link) { foldPress = null; event.preventDefault(); view.contentDOM.dispatchEvent(new CustomEvent('follow-link', { bubbles: true, detail: { target: link.target } })); return true; }
         }
+        if (foldPress?.target.matches('.source-fold-title')) { event.preventDefault(); return true; }
       }
       return false;
     }, click(event, view) {
+      const marker = event.target.closest(foldStar);
+      const pressed = foldPress;
+      foldPress = null;
+      if (marker && ((!event.detail) || (pressed && view.state.selection.main.empty))) return toggleHeading(view, marker, primaryModifier(event));
+      const title = event.target.closest('.source-fold-title');
+      if (title && pressed?.target === title && primaryModifier(event) && !event.shiftKey && !event.altKey) return toggleHeading(view, title, false);
       const box = event.target.closest('[data-checkbox-line]'); if (box) { event.preventDefault(); view.contentDOM.dispatchEvent(new CustomEvent('checkbox-toggle', { bubbles: true, detail: { line: Number(box.dataset.checkboxLine) } })); return true; }
       const task = event.target.closest('[data-task-line]'); if (!task) return false;
       event.preventDefault(); view.contentDOM.dispatchEvent(new CustomEvent('task-toggle', { bubbles: true, detail: { line: Number(task.dataset.taskLine) } })); return true;
@@ -736,6 +771,19 @@ export function createEditor(host, getLinkNotes = () => ({ files: [] })) {
     if (view.scrollDOM.clientHeight) { editor.style.setProperty('--document-tail', `${view.scrollDOM.clientHeight / 2}px`); view.requestMeasure(); }
   });
   tail.observe(view.scrollDOM);
-  editor.dispose = () => { tail.disconnect(); document.removeEventListener('appearance-change', editor.refresh); document.removeEventListener('pointerdown', clearJump); document.removeEventListener('keydown', clearJump); view.destroy(); };
+  // A focused star is a button; consume Space/Enter before editor keymaps
+  // interpret them as text input. Folding can replace the focused mark.
+  const starKey = event => {
+    if (!event.target.matches(foldStar) || !['Enter', ' '].includes(event.key)) return;
+    event.preventDefault(); event.stopPropagation();
+    const pos = view.posAtDOM(event.target);
+    toggleHeading(view, event.target, primaryModifier(event));
+    const { node } = view.domAtPos(pos + 1, -1);
+    (node.nodeType === 3 ? node.parentElement : node).closest(foldStar)?.focus({ preventScroll: true });
+  };
+  view.contentDOM.addEventListener('keydown', starKey, true);
+  const updateInputMode = () => view.dispatch({ effects: inputModeChanged.of(null) });
+  starPointer.addListener(updateInputMode);
+  editor.dispose = () => { starPointer.removeListener(updateInputMode); tail.disconnect(); document.removeEventListener('appearance-change', editor.refresh); document.removeEventListener('pointerdown', clearJump); document.removeEventListener('keydown', clearJump); view.destroy(); };
   return editor;
 }

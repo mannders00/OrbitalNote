@@ -393,7 +393,7 @@ function createDocumentSurface(path, t) {
     if (href.startsWith('#')) {
       const target = find('preview').querySelector(`[id="${CSS.escape(href.slice(1))}"]`);
       if (target) {
-        for (let parent = target.parentElement; parent && parent !== find('preview'); parent = parent.parentElement) if (parent.hidden) parent.previousElementSibling?.querySelector('.preview-heading-fold')?.updateFold(false);
+        for (let parent = target.parentElement; parent && parent !== find('preview'); parent = parent.parentElement) if (parent.hidden) parent.previousElementSibling?.updateFold?.(false);
         target.classList.add('preview-jump-highlight'); target.scrollIntoView({ block: 'center' });
       }
       return;
@@ -877,7 +877,6 @@ function setPreview(t, html) {
           button.onclick = () => { selectHeading(); editDisplayedValue(button,key,false,t,task); };
         }
       }
-      heading.addEventListener('click', e => { if (!e.target.closest('a, button')) selectHeading(); });
       for (const planning of heading.parentElement.querySelectorAll('[data-planning-kind]')) {
         if (planning.closest('[id^="' + prefix + 'outline-container-"]') !== heading.parentElement) continue;
         planning.addEventListener('click', run(async () => { selectHeading(); await editTaskAtCursor(planning.dataset.planningKind); }));
@@ -891,38 +890,57 @@ function setPreview(t, html) {
         toggle.setAttribute('aria-label', `${task.done ? 'Reopen' : 'Complete'} task: ${task.state}`);
         toggle.addEventListener('click', run(async e => { e.stopPropagation(); selectHeading(); await headingAction('complete'); }));
         state.replaceWith(toggle);
-        const label = document.createElement('span'); label.className = 'task-heading-title';
-        (heading.querySelector(':scope > .priority') || toggle).after(label);
-        while (label.nextSibling && !label.nextSibling.matches?.('.tags, .heading-clock-status')) label.append(label.nextSibling);
       }
+      const label = document.createElement('span'); label.className = 'preview-heading-title';
+      if (state && task.state) label.classList.add('task-heading-title');
+      (heading.querySelector(':scope > .priority') || heading.querySelector('.task-state') || controls).after(label);
+      while (label.nextSibling && !label.nextSibling.matches?.('.tags, .heading-clock-status')) label.append(label.nextSibling);
+      let press;
+      label.addEventListener('pointerdown', e => { press = { x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch', time: e.timeStamp }; });
+      label.addEventListener('pointermove', e => {
+        if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 5) press.cancelled = true;
+      });
+      for (const type of ['pointercancel', 'contextmenu']) label.addEventListener(type, () => { if (press) press.cancelled = true; });
+      label.addEventListener('click', e => {
+        if (e.target.closest('a,button,input,summary,[role="button"]') || !window.getSelection()?.isCollapsed ||
+            press?.cancelled || (press?.touch && e.timeStamp - press.time > 500)) return;
+        const shortcut = $('preview-heading-shortcut').value;
+        if ((shortcut === 'primary' && primaryModifier(e) && !e.altKey && !e.shiftKey) ||
+            (shortcut === 'alt' && e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey)) {
+          menu.click(); return;
+        }
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        selectHeading();
+        heading.updateFold?.(!heading.classList.contains('is-folded'));
+      });
     }
     const body = heading.nextElementSibling;
     if (!task || !body?.className.startsWith('outline-text-') || !(body.children.length || body.textContent.trim())) continue;
-    const button = document.createElement('button'); button.type = 'button'; button.className = 'preview-heading-fold';
+    // Keep the accessible disclosure separate from the selectable title: Org
+    // titles may contain links, which must not be nested inside a button.
+    const button = document.createElement('button'); button.type = 'button'; button.className = 'preview-title-disclosure';
     const ellipsis = document.createElement('button'); ellipsis.type = 'button'; ellipsis.className = 'preview-heading-ellipsis';
     ellipsis.textContent = '…'; ellipsis.setAttribute('aria-label', `Expand heading: ${title}`);
     button.setAttribute('aria-controls', body.id);
     ellipsis.setAttribute('aria-controls', body.id);
-    button.updateFold = (collapsed, sync = true) => {
+    heading.updateFold = (collapsed, sync = true) => {
       body.hidden = collapsed;
       heading.classList.toggle('is-folded', collapsed);
       ellipsis.hidden = !collapsed;
-      button.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m9 5 7 7-7 7"/></svg>';
       button.setAttribute('aria-expanded', String(!collapsed));
       button.setAttribute('aria-label', `${collapsed ? 'Expand' : 'Collapse'} heading: ${title}`);
-      button.title = `${/Mac|iPhone|iPad/.test(navigator.platform) ? 'Cmd' : 'Ctrl'}-click to ${collapsed ? 'expand' : 'collapse'} this heading and all nested headings and lists`;
       if (sync && heading.dataset.sourceHeading !== undefined) t.documentView.fold(Number(heading.dataset.sourceHeading), collapsed);
     };
-    button.updateFold(false, false);
-    heading.addEventListener('click', () => { t.previewHeading = heading.id; });
-    button.addEventListener('click', e => { e.preventDefault(); t.documentView.fold(Number(heading.dataset.sourceHeading), !body.hidden, primaryModifier(e)); });
+    heading.updateFold(false, false);
+    button.addEventListener('click', () => { t.previewHeading = heading.id; heading.updateFold(!body.hidden); });
     ellipsis.addEventListener('click', e => {
       e.preventDefault(); e.stopPropagation();
-      heading.classList.remove('heading-controls-visible');
+      t.previewHeading = heading.id;
+      button.focus({ preventScroll: true });
       t.documentView.fold(Number(heading.dataset.sourceHeading), false, primaryModifier(e));
     });
     heading.insertBefore(ellipsis, heading.querySelector('.heading-clock-status'));
-    controls.append(button);
+    heading.querySelector('.preview-heading-title').before(button);
   }
   if (preview.querySelector('.src-mermaid, .src-latex') || /\\\(|\\\[|\$/.test(preview.textContent)) {
     import('./vendor/rich.js').then(module => module.renderRichPreview(preview)).catch(fail);
@@ -1843,11 +1861,17 @@ async function insertContent(kind) {
 }
 function showHeadingMenu(anchor = source) {
   if (!current() || view !== 'document') return;
+  const heading = anchor.closest('[data-source-heading]');
+  const folds = !heading || heading.updateFold ? [['Fold / unfold', () => headingFoldCommand('toggle')]] : [];
+  if (heading?.updateFold) {
+    const foldSubtree = collapsed => current().documentView.fold(Number(heading.dataset.sourceHeading), collapsed, true);
+    folds.push(['Fold subtree', () => foldSubtree(true)], ['Expand subtree', () => foldSubtree(false)]);
+  }
   const actions = [
     ['Edit task…', () => editTaskAtCursor(), 'Planning'], ['Task state…', () => headingAction('set-state')], ['Schedule work…', () => editTaskAtCursor('scheduled')], ['Set deadline…', () => editTaskAtCursor('deadline')], ['Set event date…', () => editTaskAtCursor('event')],
     ['More task actions…', () => showActionMenu(anchor,'Task actions',[['Set priority…', () => headingAction('priority')],['Clock in / out', clockHeading]])],
     ['Properties…', () => headingAction('property'), 'Heading'], ['Tags…', () => headingAction('tags')], ['Add subheading…', () => headingAction('child')],
-    ['Focus on heading', focusHeading, 'Outline'], ['Copy section link', () => headingAction('copy-link')], ['Fold / unfold', () => headingFoldCommand('toggle')],
+    ['Focus on heading', focusHeading, 'Outline'], ['Copy section link', () => headingAction('copy-link')], ...folds,
     ['Move section…', () => showActionMenu(anchor,'Move section',[['Move up', () => editorCommand('move-up')],['Move down', () => editorCommand('move-down')],['Promote heading', () => editorCommand('promote')],['Demote heading', () => editorCommand('demote')]])],
   ];
   showActionMenu(anchor, 'Heading actions', actions);
@@ -1877,13 +1901,13 @@ function headingFoldCommand(action) {
   const t = current();
   if (!t) { notify('Open a note to fold its headings.'); return; }
   if (t.mode === 'preview') {
-    const buttons = [...t.surface.querySelectorAll('.preview-heading-fold')];
+    const headings = [...t.surface.querySelectorAll('[data-source-heading]')].filter(h => h.updateFold);
     if (action.endsWith('-all')) {
       t.surface.querySelector('[data-ui="source"]').foldHeading(action);
       t.documentView.syncFolds();
     } else {
-      const button = buttons.find(b => b.closest('h1,h2,h3,h4,h5,h6').id === t.previewHeading) || buttons.find(b => b.getClientRects().length);
-      if (button) button.updateFold(action === 'fold' ? true : action === 'unfold' ? false : button.getAttribute('aria-expanded') === 'true');
+      const heading = headings.find(h => h.id === t.previewHeading) || headings.find(h => h.getClientRects().length);
+      heading?.updateFold(action === 'fold' ? true : action === 'unfold' ? false : !heading.classList.contains('is-folded'));
     }
     return;
   }
@@ -2139,16 +2163,55 @@ function updateCalendarOverflow() {
 }
 new ResizeObserver(() => requestAnimationFrame(updateCalendarOverflow)).observe($('calendar-grid'));
 $('line-numbers').value = localStorage.getItem('orbitalnote-line-numbers') || 'off';
+$('preview-heading-shortcut').value = localStorage.getItem('orbitalnote-preview-heading-shortcut') || 'primary';
+listen('preview-heading-shortcut', 'change', () => localStorage.setItem('orbitalnote-preview-heading-shortcut', $('preview-heading-shortcut').value));
 $('initial-fold-state').value = localStorage.getItem('orbitalnote-initial-fold-state') === 'folded' ? 'folded' : 'expanded';
 listen('initial-fold-state', 'change', () => localStorage.setItem('orbitalnote-initial-fold-state', $('initial-fold-state').value));
 listen('line-numbers', 'change', () => { localStorage.setItem('orbitalnote-line-numbers', $('line-numbers').value); for (const t of [...tabs.values(), ...duplicateViews.values()]) t.surface?.querySelector('[data-ui="source"]')?.setLineNumbers($('line-numbers').value); });
 $('monospace-mode').checked = localStorage.getItem('orbitalnote-monospace') === 'true';
-for (const [id, fallback] of [['preview-indent', true], ['hide-footer', false]]) {
+for (const [id, fallback] of [['preview-indent', true], ['hide-footer', false], ['touch-heading-hold', false]]) {
   const input = $(id), key = 'orbitalnote-' + id;
   input.checked = localStorage.getItem(key) === null ? fallback : localStorage.getItem(key) === 'true';
   const apply = () => document.documentElement.setAttribute('data-' + id, String(input.checked));
   apply(); listen(id, 'change', () => { localStorage.setItem(key, String(input.checked)); apply(); });
 }
+// Delegate across panes: preview titles and CodeMirror marks can both be
+// replaced while a finger is down. Use the same menu action as a button tap.
+function enableHeadingHold() {
+  let press, swallowClick = false;
+  const cancel = () => { clearTimeout(press?.timer); press = null; };
+  window.addEventListener('pointerdown', event => {
+    cancel();
+    swallowClick = false;
+    if (!event.isPrimary || event.pointerType !== 'touch' || !$('touch-heading-hold').checked ||
+        !matchMedia('(hover: none)').matches || event.target.closest('a,button,input,summary')) return;
+    const handle = event.target.closest('.preview-heading-title, .org-heading .org-marker');
+    const menu = handle?.closest('[data-source-heading], .org-heading')?.querySelector('.heading-menu-button');
+    if (!menu) return;
+    press = { id: event.pointerId, x: event.clientX, y: event.clientY, handle, timer: setTimeout(() => {
+      if (!menu.isConnected || !handle.isConnected) return;
+      swallowClick = true;
+      menu.click();
+    }, 500) };
+  }, true);
+  window.addEventListener('pointermove', event => {
+    if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) cancel();
+  }, true);
+  for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, cancel, true);
+  window.addEventListener('blur', cancel);
+  window.addEventListener('contextmenu', event => {
+    if (press?.handle.contains(event.target)) event.preventDefault();
+  }, true);
+  window.addEventListener('click', event => {
+    if (!swallowClick || !event.detail) return;
+    swallowClick = false;
+    event.preventDefault(); event.stopImmediatePropagation();
+  }, true);
+}
+enableHeadingHold();
+const updateHeadingModifier = event => document.documentElement.classList.toggle('heading-fold-modifier', primaryModifier(event) && !event.altKey && !event.shiftKey);
+for (const type of ['keydown', 'keyup', 'pointerover']) window.addEventListener(type, updateHeadingModifier, true);
+window.addEventListener('blur', () => document.documentElement.classList.remove('heading-fold-modifier'));
 $('calendar-time-format').value = localStorage.getItem('orbitalnote-calendar-time-format') || '12';
 listen('calendar-time-format', 'change', () => { localStorage.setItem('orbitalnote-calendar-time-format', $('calendar-time-format').value); renderCalendar(); renderAgenda(); });
 setInterval(() => updateNowLine($('calendar-grid'), $('calendar-time-format').value), 30000);
