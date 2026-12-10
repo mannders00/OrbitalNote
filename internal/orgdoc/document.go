@@ -19,6 +19,7 @@ type Heading struct {
 	Parent     int               `json:"parent"`
 	Title      string            `json:"title"`
 	State      string            `json:"state"`
+	Priority   string            `json:"priority,omitempty"`
 	Done       bool              `json:"done"`
 	Tags       []string          `json:"tags"`
 	Properties map[string]string `json:"properties"`
@@ -52,6 +53,21 @@ func config() *org.Configuration {
 	c.DefaultSettings["OPTIONS"] = "toc:nil <:t e:t f:t pri:t todo:t tags:t title:nil"
 	c.DefaultSettings["EXCLUDE_TAGS"] = ""
 	return c
+}
+
+// go-org recognizes A/B/C. Treat the editor's other letter and digit cookies
+// the same way in both the outline and HTML, without changing the source AST.
+func withPriority(h org.Headline) org.Headline {
+	if h.Priority == "" && len(h.Title) > 0 {
+		if first, ok := h.Title[0].(org.Text); ok {
+			if cookie := priorityRE.FindString(first.Content); cookie != "" {
+				h.Priority = strings.ToUpper(cookie[2:3])
+				first.Content = strings.TrimPrefix(first.Content, cookie)
+				h.Title = append([]org.Node{first}, h.Title[1:]...)
+			}
+		}
+	}
+	return h
 }
 
 func Parse(source string) Document {
@@ -179,8 +195,9 @@ func Parse(source string) Document {
 		if m := headingRE.FindStringSubmatch(text); m != nil {
 			h := Heading{Line: line + 1, Level: len(m[1]), Parent: -1, Title: m[2], Tags: []string{}, Properties: map[string]string{}, Dates: []orgdate.Stamp{}}
 			if hi < len(heads) && heads[hi].Lvl == h.Level {
-				a := heads[hi]
+				a := withPriority(*heads[hi])
 				h.PreviewID = a.ID()
+				h.Priority = a.Priority
 				h.Title = org.String(a.Title...)
 				h.State = a.Status
 				h.Done = done[a.Status]

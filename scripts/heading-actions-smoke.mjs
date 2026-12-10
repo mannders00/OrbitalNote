@@ -28,7 +28,7 @@ try {
   await page.locator('#modal [name="value"]').fill('Taylor'); await page.locator('#modal [name="value"]').press('Enter');
   await page.waitForFunction(() => document.querySelector('#source').value.includes(':OWNER: Taylor'));
   assert.match(await editor.evaluate(el => el.value), /:ID: preserve-me\n:OWNER: Taylor\n:END:\nBody stays untouched/);
-  await menu('More task actions…'); await page.getByRole('button', { name: 'Set priority…' }).click();
+  await menu('Set priority…');
   await page.getByRole('option', { name: 'A · High' }).click(); await page.locator('#modal-submit').click();
   await page.waitForFunction(() => document.querySelector('#source').value.includes('[#A]'));
   await note.locator('.ui-preview-toggle').click();

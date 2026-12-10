@@ -39,16 +39,26 @@ type Engine struct {
 	WorkspaceKey string
 	Journal      string
 	Used, Quota  int64
+	folder       string
 	state        checkpoint
 }
 
 func NewEngine(api *API, keys *Keys, ws *workspace.Service, journal string) (*Engine, error) {
+	return openEngine(api, keys, "", keys.Vault, ws, journal)
+}
+func NewFolderEngine(api *API, folder string, ws *workspace.Service, journal string) (*Engine, error) {
+	if folder == "" {
+		return nil, errors.New("missing remote folder identity")
+	}
+	return openEngine(api, nil, folder, "folder:"+folder, ws, journal)
+}
+func openEngine(api *API, keys *Keys, folder, identity string, ws *workspace.Service, journal string) (*Engine, error) {
 	key := ws.Status().Key
 	if key == "" {
 		return nil, errors.New("open a local workspace first")
 	}
-	binding := workspace.Revision([]byte(api.URL + "\n" + keys.Vault + "\n" + key))
-	e := &Engine{API: api, Keys: keys, Workspace: ws, WorkspaceKey: key, Journal: journal, state: checkpoint{Version: 1, Binding: binding, Records: map[string]Record{}}}
+	binding := workspace.Revision([]byte(api.URL + "\n" + identity + "\n" + key))
+	e := &Engine{API: api, Keys: keys, folder: folder, Workspace: ws, WorkspaceKey: key, Journal: journal, state: checkpoint{Version: 1, Binding: binding, Records: map[string]Record{}}}
 	b, err := os.ReadFile(journal)
 	if err == nil {
 		if err = json.Unmarshal(b, &e.state); err != nil {
@@ -157,6 +167,9 @@ func (e *Engine) sendPending(ctx context.Context) error {
 	return e.save()
 }
 func (e *Engine) Tick(ctx context.Context) error {
+	if e.folder != "" {
+		return e.tickFolder(ctx)
+	}
 	s, err := e.snapshot()
 	if err != nil {
 		return err

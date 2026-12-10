@@ -45,17 +45,16 @@ try {
     await page.evaluate(() => document.activeElement?.blur());
     await page.mouse.move(1, 1);
     const gutter = await root.locator('.heading-menu-button').boundingBox();
-    // Enter the gap beside the hidden menu directly, without crossing heading text.
-    await page.mouse.move(gutter.x + gutter.width + 1, gutter.y + gutter.height / 2);
+    await page.mouse.move(gutter.x + gutter.width / 2, gutter.y + gutter.height / 2);
     await page.waitForFunction(() => [...document.querySelectorAll('.heading-menu-button')].some(el => el.closest('.org-heading, [data-source-heading]')?.matches(':hover') && getComputedStyle(el).opacity === '1'));
-    const centers = await root.evaluate(el => [...el.querySelectorAll('.heading-menu-button svg, .editor-heading-fold svg, .preview-heading-fold svg')].map(icon => {
+    const centers = await root.evaluate(el => [...el.querySelectorAll('.heading-menu-button svg, .editor-heading-fold svg, .preview-title-disclosure svg')].map(icon => {
       const r = icon.getBoundingClientRect(); return r.top + r.height / 2;
     }));
     assert.equal(centers.length, 2);
     assert(Math.abs(centers[0] - centers[1]) < 1, 'Heading menu and fold icons share the first-line center');
     const contained = await root.evaluate(el => {
       const pane = el.closest('.source-pane, .ui-preview').getBoundingClientRect();
-      return [...el.querySelectorAll('.heading-menu-button, .editor-heading-fold, .preview-heading-fold')].every(button => {
+      return [...el.querySelectorAll('.heading-menu-button, .editor-heading-fold, .preview-title-disclosure')].every(button => {
         const r = button.getBoundingClientRect();
         return r.left >= pane.left && r.right <= pane.right;
       });
@@ -72,24 +71,23 @@ try {
   assert.doesNotMatch(await focused.innerText(), /Outside parent|Outside after|Hidden child body|Hidden grandchild body|Nested item/);
   await heading.locator('.editor-heading-fold').click();
   assert.doesNotMatch(await focused.innerText(), /Root body/);
-  await heading.locator('.cm-foldPlaceholder').click();
-  assert.deepEqual(await focused.evaluate(el => el.getFoldRanges()), folds, 'Clicking the focused root ellipsis expands it and retains descendant folds');
+  await heading.locator('.editor-heading-fold[aria-expanded="false"]').click();
+  assert.deepEqual(await focused.evaluate(el => el.getFoldRanges()), folds, 'Expanding the focused root retains descendant folds');
   assert.deepEqual(await original.evaluate(el => el.getFoldRanges()), folds, 'Original view is untouched');
   await page.locator('#preview-toggle').click();
   const preview = page.locator('#preview');
   assert.match(await preview.innerText(), /Visible child body/);
   assert.doesNotMatch(await preview.innerText(), /Hidden child body|Nested item|Outside parent|Outside after/);
   const previewRoot = preview.locator('[data-source-heading]').filter({ hasText: 'Focus root' });
-  assert(await previewRoot.locator('.preview-heading-fold').isVisible());
+  assert(await previewRoot.locator('.preview-title-disclosure').isVisible());
   await page.setViewportSize({ width: 390, height: 844 });
-  await previewRoot.click({ position: { x: 110, y: 10 } });
   await checkControlAlignment(previewRoot);
   await page.setViewportSize({ width: 1300, height: 950 });
-  await previewRoot.locator('.preview-heading-fold').click();
+  await previewRoot.locator('.preview-title-disclosure').click();
   assert.doesNotMatch(await preview.innerText(), /Root body/);
-  await previewRoot.locator('.preview-heading-ellipsis').click();
+  await previewRoot.locator('.preview-title-disclosure[aria-expanded="false"]').click();
   assert.match(await preview.innerText(), /Root body/);
-  assert.deepEqual(await focused.evaluate(el => el.getFoldRanges()), folds, 'Reading-view root ellipsis expands only its own fold');
+  assert.deepEqual(await focused.evaluate(el => el.getFoldRanges()), folds, 'Reading-view disclosure expands only its own fold');
   await page.getByRole('button', { name: 'Show whole file', exact: true }).click();
   assert.deepEqual(await focused.evaluate(el => el.getFoldRanges()), folds, 'Leaving focus retains the inherited folds');
 
@@ -111,7 +109,7 @@ try {
   });
   const allFolds = await focused.evaluate(el => el.getFoldRanges());
   const rootFold = await focused.evaluate(el => el.value.indexOf('\nRoot body'));
-  await focused.locator('.cm-foldPlaceholder').click();
+  await focused.getByRole('button', { name: 'Expand heading: Focus', exact: true }).click();
   assert.deepEqual(await focused.evaluate(el => el.getFoldRanges()), allFolds.filter(fold => fold.from !== rootFold), 'The clicked root expands, leaving hidden preceding and nested folds intact');
   assert.match(await focused.innerText(), /Root body/);
   assert.deepEqual(errors, []);

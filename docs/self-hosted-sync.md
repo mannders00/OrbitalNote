@@ -1,5 +1,7 @@
 # Self-hosted OrbitalNote Sync
 
+For the current Raspberry Pi **workspace daemon** (browser editor plus native folder sync), use the [Pi guide](../server/daemon/folder.md). No sync-only companion is required. The instructions below describe the **previous encrypted release** for compatibility. The [workspace roadmap](../server/daemon/workspace-roadmap.md) describes encrypted browser clients and per-workspace hosting.
+
 The Sync daemon is a separate source-available product under the Sustainable Use
 License 1.0. The native client remains GPL-3.0-only. The products communicate over
 HTTP; neither export includes the other's implementation or license.

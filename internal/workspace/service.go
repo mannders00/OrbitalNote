@@ -44,6 +44,7 @@ type Entry struct {
 	Stamp    orgdate.Stamp `json:"stamp"`
 	Done     bool          `json:"done"`
 	Clock    string        `json:"clock,omitempty"`
+	Priority string        `json:"priority,omitempty"`
 }
 
 // Service is shared by the Wails host and the loopback development host.
@@ -317,7 +318,7 @@ func (s *Service) calendarEntries(id uint64, includeDone bool) ([]Entry, error) 
 		for _, h := range n.Headings {
 			if includeDone {
 				for _, stamp := range h.History {
-					out = append(out, Entry{n.FileTags, n.Revision, p, h.Line, h.Title, "DONE", h.Tags, stamp, true, ""})
+					out = append(out, Entry{n.FileTags, n.Revision, p, h.Line, h.Title, "DONE", h.Tags, stamp, true, "", h.Priority})
 				}
 			}
 			if h.Done && !includeDone {
@@ -328,11 +329,11 @@ func (s *Service) calendarEntries(id uint64, includeDone bool) ([]Entry, error) 
 				if !st.Active {
 					continue
 				}
-				out = append(out, Entry{n.FileTags, n.Revision, p, h.Line, h.Title, h.State, h.Tags, st, h.Done, h.Clock})
+				out = append(out, Entry{n.FileTags, n.Revision, p, h.Line, h.Title, h.State, h.Tags, st, h.Done, h.Clock, h.Priority})
 				count++
 			}
 			if count == 0 && (h.State != "" || h.Clock != "") {
-				out = append(out, Entry{n.FileTags, n.Revision, p, h.Line, h.Title, h.State, h.Tags, orgdate.Stamp{Kind: "todo"}, h.Done, h.Clock})
+				out = append(out, Entry{n.FileTags, n.Revision, p, h.Line, h.Title, h.State, h.Tags, orgdate.Stamp{Kind: "todo"}, h.Done, h.Clock, h.Priority})
 			}
 		}
 	}

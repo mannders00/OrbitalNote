@@ -23,11 +23,17 @@ try {
   await page.locator('#preview-toggle').click();
   const nested = page.locator('#preview .preview-section .preview-section').first();
   assert.equal(await nested.evaluate(el => getComputedStyle(el).paddingLeft), '20px');
-  assert.equal(await nested.evaluate(el => getComputedStyle(el).borderLeftWidth), '0px');
+  const guide = () => nested.evaluate(el => getComputedStyle(el).boxShadow);
+  assert.equal(await guide(), 'none');
+  await page.locator('#ribbon [data-view="settings"]').click();
+  await page.locator('#preview-indent-guides').check();
+  await page.locator(`[data-tab-select="file:${path}"]`).click();
+  assert.match(await guide(), /inset/);
   await page.locator('#ribbon [data-view="settings"]').click();
   await page.locator('#preview-indent').uncheck(); await page.locator('#hide-footer').check();
   await page.locator(`[data-tab-select="file:${path}"]`).click();
   assert.equal(await nested.evaluate(el => getComputedStyle(el).paddingLeft), '0px');
+  assert.equal(await guide(), 'none');
   assert.equal(await page.locator('#document .statusbar').isVisible(), false);
   console.log('PASS default preview indentation without guides, flat preference, and hidden footer');
   await page.locator('#ribbon [data-view="agenda"]').click(); await page.locator('#capture').click();
@@ -66,7 +72,7 @@ try {
   await other.locator('#ribbon [data-view="settings"]').click();
   await other.locator('[data-sync-setting="editor"]').check();
   await other.locator('[data-sync-setting="calendar"]').check();
-  await other.waitForFunction(() => document.querySelector('#hide-footer').checked && !document.querySelector('#preview-indent').checked);
+  await other.waitForFunction(() => document.querySelector('#hide-footer').checked && !document.querySelector('#preview-indent').checked && document.querySelector('#preview-indent-guides').checked);
   const colors = await page.evaluate(key => localStorage.getItem('org-tag-colors-' + key), status.key);
   await other.waitForFunction(({ key, colors }) => localStorage.getItem('org-tag-colors-' + key) === colors, { key: status.key, colors });
   await other.locator('[data-sync-setting="editor"]').uncheck();

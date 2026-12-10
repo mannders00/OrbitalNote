@@ -39,7 +39,8 @@ recoverable in the generated conflict note.
 ## Reading layout
 
 **Indent nested sections** is enabled by default. Reading-view child sections
-indent 20 pixels per level, without vertical lines. Disable it for flat alignment.
+indent 20 pixels per level. Turn on **Show preview indent guides** to draw a vertical
+line at each level. Guides are off by default and hidden when indentation is off.
 **Hide editor footer** hides the document save/cursor/Vim status bar.
 
 ## Future repeating tasks

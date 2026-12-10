@@ -14,7 +14,7 @@ export async function migrateSettings(w, call) {
 }
 const controls = {
   appearance: { 'org-theme': ['theme', themes.map(t => t[0])], 'org-theme-mode': ['theme-mode', ['system', 'light', 'dark']] },
-  editor: { 'orbitalnote-preview-indent': ['preview-indent', ['true', 'false']], 'orbitalnote-hide-footer': ['hide-footer', ['true', 'false']], 'orbitalnote-monospace': ['monospace-mode', ['true', 'false']], 'orbitalnote-line-numbers': ['line-numbers', ['off', 'absolute', 'relative']] },
+  editor: { 'orbitalnote-preview-indent': ['preview-indent', ['true', 'false']], 'orbitalnote-preview-indent-guides': ['preview-indent-guides', ['true', 'false']], 'orbitalnote-hide-footer': ['hide-footer', ['true', 'false']], 'orbitalnote-monospace': ['monospace-mode', ['true', 'false']], 'orbitalnote-line-numbers': ['line-numbers', ['off', 'absolute', 'relative']] },
   calendar: { 'orbitalnote-calendar-time-format': ['calendar-time-format', ['12', '24']] },
 };
 export function decodeSettings(source) {

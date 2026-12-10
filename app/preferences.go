@@ -45,6 +45,9 @@ func rememberWorkspace(folder string) error {
 	if err != nil {
 		return err
 	}
+	return writePreference(p, b)
+}
+func writePreference(p string, b []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(p), ".preferences-")
 	if err != nil {
 		return err

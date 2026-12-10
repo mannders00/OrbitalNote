@@ -10,7 +10,7 @@ import (
 var headingTagsRE = regexp.MustCompile(`\s+:[\pL\pN_@#%:]+:\s*$`)
 var tagNameRE = regexp.MustCompile(`^[\pL\pN_@#%]+$`)
 var propertyNameRE = regexp.MustCompile(`^[A-Za-z0-9_@#%+-]+$`)
-var priorityRE = regexp.MustCompile(`\[#[A-Za-z0-9]\]\s*`)
+var priorityRE = regexp.MustCompile(`^\[#[A-Za-z0-9]\]\s*`)
 
 // File drawers may follow initial blank lines and comments, before keywords/body.
 func filePropertyStart(source string) int {

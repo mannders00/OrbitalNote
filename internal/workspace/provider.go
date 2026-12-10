@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -88,4 +89,25 @@ func (s *Service) Refresh(id uint64) error {
 		return err
 	}
 	return nil
+}
+
+// NoteRevisions returns a complete, freshly reconciled snapshot. A partial
+// listing must never be interpreted by another device as a set of deletions.
+func (s *Service) NoteRevisions(id uint64) (map[string]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.check(id); err != nil {
+		return nil, err
+	}
+	if err := s.reconcile(); err != nil {
+		return nil, err
+	}
+	if len(s.state.Warnings) != 0 {
+		return nil, fmt.Errorf("folder sync paused: %s", s.state.Warnings[0])
+	}
+	files := make(map[string]string, len(s.notes))
+	for p, n := range s.notes {
+		files[p] = n.Revision
+	}
+	return files, nil
 }

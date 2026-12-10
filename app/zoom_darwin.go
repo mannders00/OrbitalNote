@@ -10,13 +10,19 @@ void orgWorkspaceInputDefaults(void);
 */
 import "C"
 
-import "github.com/wailsapp/wails/v3/pkg/application"
+import (
+	"context"
 
-func (h *Host) CenterWindowControls(height float64) {
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+func (h *Host) CenterWindowControls(ctx context.Context, height float64) {
+	window, ok := ctx.Value(application.WindowKey).(application.Window)
+	if !ok {
+		return
+	}
 	application.InvokeSync(func() {
-		if window := application.Get().Window.Current(); window != nil {
-			C.orgCenterWindowControls(window.NativeWindow(), C.double(height))
-		}
+		C.orgCenterWindowControls(window.NativeWindow(), C.double(height))
 	})
 }
 

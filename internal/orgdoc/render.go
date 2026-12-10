@@ -53,7 +53,7 @@ func (w *previewWriter) WriteHeadline(h org.Headline) {
 	if h.Properties != nil {
 		h.Children = append([]org.Node{*h.Properties}, h.Children...)
 	}
-	w.HTMLWriter.WriteHeadline(h)
+	w.HTMLWriter.WriteHeadline(withPriority(h))
 }
 
 func htmlWriter() org.Writer {

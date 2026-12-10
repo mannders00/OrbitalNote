@@ -23,9 +23,11 @@ func savedSyncAPI(credentials syncCredentials) (*syncclient.API, error) {
 
 type syncCredentials struct {
 	Server, Token, Recovery string
+	Folder                  string
 	Ready                   bool
 }
 type syncStatus struct {
+	Folder      bool   `json:"folder"`
 	Server      string `json:"server"`
 	SignedIn    bool   `json:"signedIn"`
 	Connected   bool   `json:"connected"`
@@ -81,6 +83,15 @@ func (m *syncManager) store() error {
 	if key != m.ws.Status().Key {
 		return errors.New("workspace changed while configuring Sync; retry in the current folder")
 	}
+	marker := filepath.Join(dir, key+".enabled")
+	if m.credentials.Folder != "" && m.credentials.Token == "" {
+		// This connection only needs a URL and a public workspace identifier.
+		b, err := json.Marshal(folderConnection{Server: m.credentials.Server, Folder: m.credentials.Folder})
+		if err != nil {
+			return err
+		}
+		return writePreference(marker, b)
+	}
 	b, err := json.Marshal(m.credentials)
 	if err != nil {
 		return err
@@ -89,9 +100,31 @@ func (m *syncManager) store() error {
 		return err
 	}
 	// Only this non-secret marker is on disk; credentials stay in Keychain/Keystore.
-	return os.WriteFile(filepath.Join(dir, key+".enabled"), []byte("1\n"), 0600)
+	return writePreference(marker, []byte("1\n"))
 }
+
+type folderConnection struct{ Server, Folder string }
+
 func (m *syncManager) connectEngine() error {
+	if m.credentials.Folder != "" {
+		api, err := syncclient.NewFolderAPI(m.credentials.Server, m.credentials.Token)
+		if err != nil {
+			return err
+		}
+		dir, err := syncDirectory()
+		if err != nil {
+			return err
+		}
+		name := workspace.Revision([]byte(api.URL + "\nfolder:" + m.credentials.Folder + "\n" + m.loadedKey))
+		m.engine, err = syncclient.NewFolderEngine(api, m.credentials.Folder, m.ws, filepath.Join(dir, name+".json"))
+		if err != nil {
+			return err
+		}
+		m.statusMu.Lock()
+		m.status.Connected, m.status.Folder = true, true
+		m.statusMu.Unlock()
+		return nil
+	}
 	if m.credentials.Recovery == "" || !m.credentials.Ready {
 		return nil
 	}
@@ -137,23 +170,33 @@ func (m *syncManager) load() error {
 	if err != nil {
 		return err
 	}
-	if _, err = os.Stat(filepath.Join(dir, key+".enabled")); errors.Is(err, os.ErrNotExist) {
+	marker, err := os.ReadFile(filepath.Join(dir, key+".enabled"))
+	if errors.Is(err, os.ErrNotExist) {
 		m.loadedKey = key
 		return nil
 	} else if err != nil {
 		return err
 	}
-	value, err := secureSyncGet(key)
-	if err != nil {
-		return err
-	}
-	if err = json.Unmarshal([]byte(value), &m.credentials); err != nil {
-		return err
+	if string(marker) == "1\n" {
+		value, err := secureSyncGet(key)
+		if err != nil {
+			return err
+		}
+		if err = json.Unmarshal([]byte(value), &m.credentials); err != nil {
+			return err
+		}
+	} else {
+		var conn folderConnection
+		if err := json.Unmarshal(marker, &conn); err != nil || conn.Folder == "" || conn.Server == "" {
+			return errors.New("invalid saved folder connection")
+		}
+		m.credentials = syncCredentials{Server: conn.Server, Folder: conn.Folder}
 	}
 	m.loadedKey = key
 	m.statusMu.Lock()
 	m.status.Server = m.credentials.Server
-	m.status.SignedIn = m.credentials.Token != ""
+	m.status.SignedIn = m.credentials.Token != "" || m.credentials.Folder != ""
+	m.status.Folder = m.credentials.Folder != ""
 	m.statusMu.Unlock()
 	// A damaged sync checkpoint must not prevent exporting the recovery key.
 	return m.connectEngine()
@@ -198,6 +241,35 @@ func (h *Host) SyncStart() (syncLogin, error) {
 	return h.SyncStartServer(hostedSyncURL)
 }
 
+func (h *Host) SyncFolder(origin, key string) error {
+	m := h.sync
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.load(); err != nil {
+		return err
+	}
+	if m.loadedKey == "" || m.credentials.Token != "" || m.credentials.Folder != "" || m.pending != nil {
+		return errors.New("open a local folder and disconnect any existing sync service first")
+	}
+	api, err := syncclient.NewFolderAPI(origin, key)
+	if err != nil {
+		return err
+	}
+	manifest, err := api.FolderManifest(m.ctx, "")
+	if err != nil {
+		return err
+	}
+	m.credentials = syncCredentials{Server: api.URL, Token: key, Folder: manifest.Folder}
+	if err = m.store(); err != nil {
+		m.credentials = syncCredentials{}
+		return err
+	}
+	m.statusMu.Lock()
+	m.status.Server, m.status.SignedIn, m.status.Folder = api.URL, true, true
+	m.statusMu.Unlock()
+	return m.connectEngine()
+}
+
 func (h *Host) SyncStartServer(origin string) (syncLogin, error) {
 	m := h.sync
 	m.mu.Lock()
@@ -205,7 +277,7 @@ func (h *Host) SyncStartServer(origin string) (syncLogin, error) {
 	if err := m.load(); err != nil {
 		return syncLogin{}, err
 	}
-	if m.engine != nil || m.credentials.Token != "" {
+	if m.credentials.Folder != "" || m.credentials.Token != "" {
 		return syncLogin{}, errors.New("disconnect the current Sync workspace before changing accounts")
 	}
 	if m.ws.Status().Key == "" {
@@ -387,8 +459,10 @@ func (h *Host) SyncDisconnect() error {
 	if err = os.Remove(filepath.Join(dir, key+".enabled")); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err = secureSyncDelete(key); err != nil {
-		return err
+	if m.credentials.Folder == "" || m.credentials.Token != "" {
+		if err = secureSyncDelete(key); err != nil {
+			return err
+		}
 	}
 	m.credentials = syncCredentials{}
 	m.statusMu.Lock()

@@ -43,8 +43,9 @@ try {
   assert.ok(insertCaret && insertCaret.x>menu.x+menu.width,'Native insert caret belongs beside text');
   assert.match(await editor.evaluate(el=>el.value),/Pending revised!/);
   await page.keyboard.press('Escape');
-  await doc.locator('.editor-heading-fold').first().click(); assert.ok(await doc.locator('.cm-foldPlaceholder').first().isVisible());
-  assert.equal(await doc.locator('.cm-foldPlaceholder').first().textContent(),'…');
+  await doc.locator('.editor-heading-fold').first().click();
+  assert.ok(await doc.locator('.editor-heading-fold[aria-expanded="false"]').first().isVisible());
+  assert.ok(await doc.locator('.cm-foldPlaceholder').first().isHidden());
   await page.locator('#ribbon [data-view="calendar"]').click(); await page.locator('[data-calendar="week"]').click();
   assert.ok(await page.locator('.timed-event.completed').filter({hasText:'Finished review'}).isVisible());
   assert.ok(await page.locator('#calendar .completed').filter({hasText:'Repeated review'}).first().isVisible());

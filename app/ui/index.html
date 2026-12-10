@@ -33,10 +33,6 @@
       <button id="sidebar-close" class="icon-button" data-icon="panel-left" title="Hide left sidebar" aria-label="Hide left sidebar" aria-controls="sidebar"></button>
     </header>
     <div id="tree" class="tree"></div>
-    <nav id="folder-tools" hidden aria-label="Workspace tools">
-      <a href="/history" target="_blank" rel="noopener">History</a>
-      <a href="/access" target="_blank" rel="noopener">Share workspace…</a>
-    </nav>
     <button class="workspace-switch" id="open-workspace" title="Open workspace folder">
       <span data-icon="folder"></span><strong id="workspace-name">Open workspace</strong><span data-icon="chevrons"></span>
     </button>
@@ -95,10 +91,9 @@
       <div id="agenda-list"></div>
     </section>
     <section id="calendar" class="page" hidden>
-      <div class="page-heading"><div><h1 id="calendar-title" aria-live="polite"></h1></div><div class="actions"><button id="calendar-daily-note" hidden>Open today's note</button><button id="calendar-reading" class="icon-button" data-icon="book" aria-label="Enter calendar reading mode" title="Enter calendar reading mode" aria-pressed="false"></button><button id="calendar-capture" class="primary"><span data-icon="plus"></span>New task</button></div></div>
+      <div class="page-heading"><div><h1 id="calendar-title" aria-live="polite"></h1></div><div class="actions"><button id="calendar-reading" class="icon-button" data-icon="book" aria-label="Enter calendar reading mode" title="Enter calendar reading mode" aria-pressed="false"></button><button id="calendar-capture" class="primary"><span data-icon="plus"></span>New task</button></div></div>
       <div class="filterbar calendar-toolbar"><div class="calendar-nav" role="group" aria-label="Calendar dates"><button id="calendar-prev" class="icon-button" data-icon="left" title="Previous period" aria-label="Previous period"></button><button id="calendar-today">Today</button><button id="calendar-next" class="icon-button" data-icon="right" title="Next period" aria-label="Next period"></button></div><div class="segmented" id="calendar-modes" role="group" aria-label="Calendar view"><button data-calendar="day">Day</button><button data-calendar="week">Week</button><button data-calendar="month">Month</button><button data-calendar="year">Year</button></div><div id="calendar-query-builder"></div></div>
       <div id="calendar-grid" tabindex="0" role="region" aria-labelledby="calendar-title"></div>
-      <p class="calendar-scroll-hint" hidden></p>
     </section>
     <section id="search" class="page" hidden>
       <div class="page-heading"><h1>Search</h1></div>
@@ -112,10 +107,11 @@
       <div class="setting" id="titlebar-setting" hidden><label for="merged-titlebar"><strong>Merge tabs with title bar</strong><p>Place tabs alongside the macOS window controls. Drag empty tab space to move the window.</p></label><input id="merged-titlebar" type="checkbox" role="switch" checked></div>
       <div class="setting"><label for="initial-fold-state"><strong>Open files</strong><p>Choose how files appear in new tabs, including tabs restored at startup.</p></label><select id="initial-fold-state"><option value="expanded">Fully expanded</option><option value="folded">Fully folded</option></select></div>
       <div class="setting"><label for="preview-heading-shortcut"><strong>Preview heading actions</strong><p>Shortcut for opening actions from a heading title.</p></label><select id="preview-heading-shortcut"><option value="primary">Cmd / Ctrl-click</option><option value="alt">Option / Alt-click</option><option value="off">Off</option></select></div>
-      <div class="setting"><label for="touch-heading-hold"><strong>Use long-press instead of the heading actions button</strong><p>On touch devices, hold a preview title or the editor’s heading stars for actions. Holding a preview title opens actions instead of selecting text.</p></label><input id="touch-heading-hold" type="checkbox" role="switch"></div>
+      <div class="setting"><label for="touch-heading-hold"><strong>Also open heading actions with a long press</strong><p>On touch devices, hold a preview title or the editor’s heading stars for actions. Holding a preview title opens actions instead of selecting text.</p></label><input id="touch-heading-hold" type="checkbox" role="switch"></div>
       <div class="setting"><label for="line-numbers"><strong>Line numbers</strong></label><select id="line-numbers"><option value="off">Off</option><option value="absolute">Absolute</option><option value="relative">Relative</option></select></div>
       <div class="setting"><label for="monospace-mode"><strong>Monospace text</strong><p>Use a uniform monospace text size, including headings.</p></label><input id="monospace-mode" type="checkbox" role="switch"></div>
-      <div class="setting"><label for="preview-indent"><strong>Indent nested sections</strong><p>Indent nested headings and their content in reading view, without vertical guides.</p></label><input id="preview-indent" type="checkbox" role="switch" checked></div>
+      <div class="setting"><label for="preview-indent"><strong>Indent nested sections</strong><p>Indent nested headings and their content in reading view.</p></label><input id="preview-indent" type="checkbox" role="switch" checked></div>
+      <div class="setting"><label for="preview-indent-guides"><strong>Show preview indent guides</strong><p>Draw a vertical line beside each indented section in reading view.</p></label><input id="preview-indent-guides" type="checkbox" role="switch"></div>
       <div class="setting"><label for="hide-footer"><strong>Hide editor footer</strong><p>Hide the save status, cursor position, and Vim status bar.</p></label><input id="hide-footer" type="checkbox" role="switch"></div>
       <div class="setting"><label for="calendar-time-format"><strong>Agenda and Calendar time format</strong></label><select id="calendar-time-format"><option value="12">12 hour (AM/PM)</option><option value="24">24 hour</option></select></div>
       <div class="setting"><label for="journal-file"><strong>Journal file</strong><p>Choose where today’s note opens in this workspace. New files are created the first time you open Journal.</p></label><select id="journal-file" aria-label="Journal file"></select></div>
@@ -125,9 +121,10 @@
       <div class="setting sync-setting"><div><strong>OrbitalNote Sync · preview</strong>
         <p id="sync-status" role="status">Sync is not connected.</p><p id="sync-usage"></p>
         <div id="sync-controls">
-          <p>Your notes, across desktop and mobile. Connect securely with your OrbitalNote account.</p>
-          <label for="sync-provider">Sync service</label><select id="sync-provider"><option value="hosted">OrbitalNote hosted Sync</option><option value="self-hosted">Self-hosted server</option></select>
-          <div id="sync-server-field" hidden><label for="sync-server">Server URL</label><input id="sync-server" type="url" placeholder="https://sync.example.com" autocomplete="url" spellcheck="false"><p>Use your server's HTTPS origin. Disconnect before changing services.</p></div>
+          <p>Sync this local notebook across desktop and mobile.</p>
+          <label for="sync-provider">Sync service</label><select id="sync-provider"><option value="hosted">OrbitalNote hosted Sync</option><option value="folder">Trusted folder daemon</option><option value="self-hosted">Self-hosted encrypted server</option></select>
+          <div id="sync-server-field" hidden><label for="sync-server">Server URL</label><input id="sync-server" type="url" placeholder="https://sync.example.com" autocomplete="url" spellcheck="false"></div>
+          <div id="sync-folder-field" hidden><label for="sync-folder-key">This server requires its owner key</label><input id="sync-folder-key" type="password" autocomplete="off"></div>
           <div class="sync-actions"><button id="sync-start">Sign in to OrbitalNote</button><button id="sync-account">Create account / manage subscription</button><button id="sync-finish" hidden>Check sign-in</button></div>
           <p id="sync-code"></p>
           <div id="sync-workspace-setup" hidden>
@@ -137,7 +134,7 @@
           <div class="sync-actions"><button id="sync-connect">Connect this folder</button></div>
           </div>
           <div class="sync-actions"><button id="sync-recovery" hidden>Show recovery key</button><button id="sync-disconnect" hidden>Disconnect</button></div>
-          <p>This preview syncs .org notes while the app is running. Attachments and empty folders are not synced yet. Local files remain available offline. Save the recovery key somewhere safe: the server cannot recover it.</p>
+          <p>This preview syncs .org notes while the app is running. Attachments and empty folders are not synced yet. Local files remain available offline.</p>
           <p id="sync-action-message" role="status"></p>
         </div>
       </div></div>
@@ -149,7 +146,7 @@
         <div data-ribbon-custom></div>
         <div class="shortcut-tools"><select aria-label="Ribbon command"></select><button type="button" data-ribbon-add>Add command button</button></div>
       </section>
-      <div class="setting"><div><strong>OrbitalNote</strong><p>1.0.0-beta.17 · Free and open source<br>Your notes are plaintext files on your device. No account required for local use.<br>Optional encrypted Sync is available as a paid preview.</p></div></div>
+      <div class="setting"><div><strong>OrbitalNote</strong><p>1.0.0-beta.18 · Free and open source<br>Your notes are plaintext files on your device. No account required for local use.<br>Optional encrypted Sync is available as a paid preview.</p></div></div>
       <section id="keyboard-settings" class="keyboard-settings" aria-labelledby="keyboard-title"><h2 id="keyboard-title">Keyboard shortcuts</h2><p>Click a shortcut and press your preferred keys. Changes apply immediately and stay on this device. Clear a binding to disable it.</p><div class="shortcut-tools"><input data-shortcut-filter type="search" aria-label="Filter keyboard shortcuts" placeholder="Find an action…"><button data-shortcut-reset type="button">Restore default shortcuts</button></div><p data-shortcut-message role="status"></p><div data-shortcut-list></div></section>
     </section>
   </main>

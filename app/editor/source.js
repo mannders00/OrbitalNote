@@ -7,6 +7,7 @@ export { dailyNoteTarget } from './daily-note.js';
 import { primaryModifier } from '../ui/platform.js';
 import { icon } from '../ui/icons.js';
 import { tagInk } from '../ui/tag-colors.js';
+import { propertyLabel } from '../ui/property-label.js';
 import { metadataRanges } from './metadata.js';
 import { attachVim } from './vi.js';
 import { noteSearch, openNoteSearch } from './search.js';
@@ -70,9 +71,6 @@ class HeadingFold extends WidgetType {
   toDOM(view) {
     const button = document.createElement('button'); button.type = 'button'; button.className = 'editor-heading-fold' + (this.heading.kind === 'list' ? ' editor-list-fold' : '');
     button.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m9 5 7 7-7 7"/></svg>';
-    button.setAttribute('aria-expanded', String(!this.collapsed));
-    button.setAttribute('aria-label', `${this.collapsed ? 'Expand' : 'Collapse'} ${this.heading.kind === 'list' ? 'list item' : 'heading'}: ${this.heading.title}`);
-    button.title = `${/Mac|iPhone|iPad/.test(navigator.platform) ? 'Cmd' : 'Ctrl'}-click to ${this.collapsed ? 'expand' : 'collapse'} this item and all nested headings and lists`;
     button.addEventListener('mousedown', e => e.preventDefault());
     button.addEventListener('click', e => {
       e.preventDefault(); e.stopPropagation();
@@ -83,7 +81,17 @@ class HeadingFold extends WidgetType {
     const control = headingControl(button);
     if (this.heading.kind === 'list') control.classList.add('editor-list-control');
     else control.classList.add('heading-gutter-anchor');
+    this.updateDOM(control);
     return control;
+  }
+  updateDOM(control) {
+    const list = this.heading.kind === 'list';
+    if (list !== control.classList.contains('editor-list-control')) return false;
+    const button = control.firstElementChild;
+    button.setAttribute('aria-expanded', String(!this.collapsed));
+    button.setAttribute('aria-label', `${this.collapsed ? 'Expand' : 'Collapse'} ${list ? 'list item' : 'heading'}: ${this.heading.title}`);
+    button.title = `${/Mac|iPhone|iPad/.test(navigator.platform) ? 'Cmd' : 'Ctrl'}-click to ${this.collapsed ? 'expand' : 'collapse'} this item and all nested headings and lists`;
+    return true;
   }
   ignoreEvent() { return true; }
 }
@@ -135,7 +143,7 @@ class MetadataFold extends WidgetType {
   ignoreEvent() { return true; }
 }
 
-// Only the label is replaced. The title, property value or timestamp remains
+// Only the field label is replaced. The title or property value remains
 // ordinary selectable text in the same CodeMirror document and undo history.
 class FieldLabel extends WidgetType {
   constructor(label) { super(); this.label = label; }
@@ -147,8 +155,49 @@ class FieldLabel extends WidgetType {
     return span;
   }
 }
+class ChecklistBox extends WidgetType {
+  constructor(line, checked) { super(); this.line = line; this.checked = checked; }
+  eq(other) { return this.line === other.line && this.checked === other.checked; }
+  toDOM(view) {
+    const box = document.createElement('button');
+    box.type = 'button'; box.className = 'source-checkbox';
+    box.dataset.checkboxLine = this.line;
+    box.setAttribute('role', 'checkbox');
+    box.setAttribute('aria-checked', this.checked);
+    box.setAttribute('aria-label', 'Toggle checklist item');
+    box.onmousedown = event => event.preventDefault();
+    box.onclick = event => {
+      event.stopPropagation();
+      view.contentDOM.dispatchEvent(new CustomEvent('checkbox-toggle', { bubbles: true, detail: { line: this.line } }));
+    };
+    return box;
+  }
+}
+class PlanningEntry extends WidgetType {
+  constructor(label, timestamp) { super(); this.label = label; this.timestamp = timestamp; }
+  eq(other) { return this.label === other.label && this.timestamp === other.timestamp; }
+  ignoreEvent() { return true; }
+  toDOM(view) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'org-planning-entry';
+    const label = document.createElement('span');
+    label.className = 'org-field-label'; label.textContent = this.label;
+    const date = document.createElement('span');
+    date.className = 'org-time'; date.textContent = this.timestamp;
+    button.append(label, date);
+    button.setAttribute('aria-label', `Edit ${this.label.toLowerCase()} task: ${this.timestamp}`);
+    button.onmousedown = event => event.preventDefault();
+    button.onclick = event => {
+      event.stopPropagation();
+      const line = view.state.doc.lineAt(view.posAtDOM(button)).number;
+      button.dispatchEvent(new CustomEvent('edit-planning', { bubbles: true, detail: { line, kind: this.label.toLowerCase() } }));
+    };
+    return button;
+  }
+}
 const fileLabels = { TITLE: '', FILETAGS: 'Tags', AUTHOR: 'Author', CATEGORY: 'Category', DESCRIPTION: 'Summary', TODO: 'Workflow' };
-const hiddenDrawerMarker = Decoration.replace({});
+const hiddenDrawerMarker = Decoration.replace({ block: true });
 const headingTags = /\s+(:[\p{L}\p{N}_@#%:]+:)\s*$/u;
 
 function decorateTags(ranges, value, start) {
@@ -175,14 +224,12 @@ function decorations(state, onlyLine = 0) {
     }
     if (heading.to > heading.from && source.slice(heading.from, heading.to).trim()) {
       const collapsed = isFolded(state, heading.from);
-      if (starPointer.matches) starFolds.set(heading.start, {
-        role: 'button', tabindex: '0', 'aria-expanded': String(!collapsed),
-        'aria-label': `${collapsed ? 'Expand' : 'Collapse'} heading: ${heading.title}`,
-      });
-      else ranges.push(Decoration.widget({ widget: new HeadingFold(heading, collapsed), side: -2 }).range(heading.start));
+      if (starPointer.matches) starFolds.set(heading.start, { 'data-fold-star': '' });
+      ranges.push(Decoration.widget({ widget: new HeadingFold(heading, collapsed), side: -2 }).range(heading.start));
     }
   }
   for (const range of onlyLine ? [] : metadataRanges(source)) {
+    if (range.kind === 'PROPERTIES' && !isFolded(state, range.from)) continue;
     ranges.push(Decoration.widget({ widget: new MetadataFold(range, isFolded(state, range.from)), side: -2 }).range(range.start));
     ranges.push(Decoration.line({ class: 'org-metadata-fold-line' }).range(range.start));
   }
@@ -196,9 +243,23 @@ function decorations(state, onlyLine = 0) {
   const [pending, finished = 'DONE'] = keywords.split('|');
   const words = text => text.trim().split(/\s+/).map(word => word.replace(/\(.*\)/, ''));
   const done = new Set(words(finished)), states = new Set([...words(pending), ...done]);
+  const numberedLists = [];
+  let blankLines = 0;
   let block = '', drawer = '', inFileHeader = !onlyLine;
   for (let n = onlyLine || 1; n <= (onlyLine || state.doc.lines); n++) {
     const line = state.doc.line(n), text = line.text;
+    const number = /^([ \t]*)(\d+[.)])(?=[ \t]|$)/.exec(text);
+    if (!block && !drawer) {
+      if (text.trim()) {
+        blankLines = 0;
+        const indent = text.search(/\S/);
+        while (numberedLists.length) {
+          const list = numberedLists.at(-1);
+          if ((number && indent === list.indent) || indent >= list.bodyIndent) break;
+          numberedLists.pop();
+        }
+      } else if (++blankLines >= 2) numberedLists.length = 0;
+    }
     const begin = /^\s*#\+begin_(\S+)/i.exec(text);
     if (!block && begin) block = begin[1].toLowerCase();
     if (block) {
@@ -208,14 +269,14 @@ function decorations(state, onlyLine = 0) {
       if (end) block = '';
       continue;
     }
+    if (/^\*+\s/.test(text)) drawer = '';
     if (drawer || /^\s*:[A-Za-z0-9_]+:\s*$/.test(text)) {
       const marker = text.trim().toUpperCase(), opening = !drawer;
       if (opening) drawer = marker;
-      if (inFileHeader && drawer === ':PROPERTIES:' && (opening || marker === ':END:')) {
-        // Keep file properties in the same visual list as Summary and Tags.
-        // Include a line break so the Org delimiters leave no empty rows.
-        const to = Math.min(line.to + 1, state.doc.length);
-        ranges.push(hiddenDrawerMarker.range(line.from, to));
+      if (drawer === ':PROPERTIES:' && (opening || marker === ':END:')) {
+        // Hide just this line. Consuming its newline also absorbs the next
+        // line's CodeMirror decorations, including heading and property styles.
+        ranges.push(hiddenDrawerMarker.range(line.from, line.to));
         if (!opening) drawer = '';
         continue;
       }
@@ -225,9 +286,8 @@ function decorations(state, onlyLine = 0) {
         const key = /^\s*:([^:\s]+):[ \t]*/.exec(text);
         if (key) {
           const name = key[1];
-          const label = opening ? 'Properties' : marker === ':END:' ? '' : name[0] + name.slice(1).toLowerCase().replaceAll('_',' ');
-          ranges.push(Decoration.replace({widget:new FieldLabel(label)}).range(line.from,line.from+key[0].length));
-          ranges.push(Decoration.line({class: marker === ':END:' ? 'org-drawer-end' : 'org-document-field'}).range(line.from));
+          ranges.push(Decoration.replace({widget:new FieldLabel(propertyLabel(name))}).range(line.from,line.from+key[0].length));
+          ranges.push(Decoration.line({class: 'org-document-field'}).range(line.from));
         }
       }
       if (marker === ':END:') drawer = '';
@@ -246,7 +306,8 @@ function decorations(state, onlyLine = 0) {
         ranges.push(Decoration.mark({ class: `task-state ${done.has(heading[2]) ? 'org-done' : 'org-todo'}`, attributes: { role: 'button', tabindex: '0', 'data-task-line': String(n), 'aria-label': `${done.has(heading[2]) ? 'Reopen' : 'Complete'} task: ${heading[2]}` } }).range(at, at + heading[2].length));
       }
       const prefix = taskTitle ? heading[0].length : text.match(/^\*+\s+/)[0].length;
-      const priority = /^\[#[^\]]+\]\s*/.exec(text.slice(prefix));
+      const priority = /^(\[#([a-z0-9])\])\s*/i.exec(text.slice(prefix));
+      if (priority) ranges.push(Decoration.mark({ class: `priority priority-${priority[2].toLowerCase()}` }).range(line.from + prefix, line.from + prefix + priority[1].length));
       const start = prefix + (priority?.[0].length || 0), end = tags?.index ?? text.length;
       const titleClasses = [taskTitle && 'task-heading-title', starFolds.has(line.from) && 'source-fold-title'].filter(Boolean);
       if (start < end && titleClasses.length) ranges.push(Decoration.mark({ class: titleClasses.join(' ') }).range(line.from + start, line.from + end));
@@ -263,20 +324,59 @@ function decorations(state, onlyLine = 0) {
       ranges.push(Decoration.replace({ widget: new FieldLabel(fileLabels[key]) }).range(line.from, line.from + field[0].length));
       ranges.push(Decoration.line({ class: key === 'TITLE' ? 'org-document-title' : 'org-document-field' }).range(line.from));
     }
-    for (const match of text.matchAll(/(?:^|[ \t]+)(SCHEDULED|DEADLINE|CLOSED):[ \t]*(?=[<[]\d{4}-)/g)) {
+    if (n > 1 && /^\s*(?:SCHEDULED|DEADLINE|CLOSED):/.test(text) &&
+        /^\s*(?:(?:SCHEDULED|DEADLINE|CLOSED):\s*[<[]\d{4}-[^>\]]+[>\]]\s*)+$/.test(state.doc.line(n - 1).text)) {
+      ranges.push(Decoration.replace({ widget: new FieldLabel('') }).range(line.from - 1, line.from));
+    }
+    for (const match of text.matchAll(/(?:^|[ \t]+)(SCHEDULED|DEADLINE|CLOSED):[ \t]*([<[]\d{4}-[^>\]]+[>\]](?:--[<[]\d{4}-[^>\]]+[>\]])?)/g)) {
       if (!/^\s*(?:SCHEDULED|DEADLINE|CLOSED):/.test(text)) break;
       const at = line.from + match.index + match[0].indexOf(match[1]);
-      ranges.push(Decoration.replace({ widget: new FieldLabel(match[1][0] + match[1].slice(1).toLowerCase()) }).range(at, line.from + match.index + match[0].length));
+      const label = match[1][0] + match[1].slice(1).toLowerCase();
+      const closed = match[1] === 'CLOSED';
+      const widget = closed ? new FieldLabel(label) : new PlanningEntry(label, match[2]);
+      const end = line.from + match.index + match[0].length;
+      ranges.push(Decoration.replace({ widget }).range(at, closed ? end - match[2].length : end));
     }
     if (/^\s*(?:SCHEDULED|DEADLINE|CLOSED):/.test(text)) ranges.push(Decoration.line({ class: 'org-planning-line' }).range(line.from));
+    const event = !inFileHeader && /^\s*(<\d{4}-\d{2}-\d{2}[^>]*>(?:--<\d{4}-\d{2}-\d{2}[^>]*>)?)\s*$/.exec(text);
+    if (event) {
+      const at = line.from + text.indexOf('<');
+      ranges.push(Decoration.line({ class: 'org-planning-line' }).range(line.from));
+      ranges.push(Decoration.replace({ widget: new PlanningEntry('Event', event[1]) }).range(at, at + event[1].length));
+    }
     if (/^\s*\|/.test(text)) ranges.push(Decoration.line({ class: `org-table-line${/^\s*\|[-+|]+\s*$/.test(text) ? ' org-table-rule' : ''}` }).range(line.from));
+    if (number) {
+      const indent = number[1].length, marker = number[2];
+      if (numberedLists.at(-1)?.indent !== indent) numberedLists.push({ indent, ordinal: 0 });
+      const list = numberedLists.at(-1);
+      list.bodyIndent = indent + marker.length;
+      const reset = /^[ \t]+\[@(\d+)\](?=\s|$)/.exec(text.slice(list.bodyIndent));
+      list.ordinal = reset ? Number(reset[1]) : list.ordinal + 1;
+      const label = `${list.ordinal}.`;
+      ranges.push(Decoration.mark({ class: 'org-list-number', attributes: {
+        'data-ordinal': label, style: `min-width: ${label.length}ch`,
+      } }).range(line.from + indent, line.from + list.bodyIndent));
+    }
+    const listIndent = /^([ \t]+)(?:[-+*]|\d+[.)])(?=[ \t]|$)/.exec(text);
+    if (listIndent) {
+      const indent = listIndent[1];
+      ranges.push(Decoration.mark({ class: 'org-list-indent', attributes: { 'data-indent': indent } }).range(line.from, line.from + indent.length));
+    }
     const checkbox = /^(\s*)([-+]|\d+[.)])\s+\[([ Xx-])\]/.exec(text);
     if (checkbox) {
       const [, indent, bullet, state] = checkbox;
       const at = line.from + checkbox[0].lastIndexOf('[');
       // The checkbox is the unordered list marker; numbered items keep their number.
-      const from = bullet === '-' || bullet === '+' ? line.from + indent.length : at;
-      ranges.push(Decoration.mark({ class: 'source-checkbox', attributes: { 'data-checkbox-line': String(n), role: 'checkbox', tabindex: '0', 'aria-checked': /x/i.test(state) ? 'true' : state === '-' ? 'mixed' : 'false' } }).range(from, at + 3));
+      const from = /^\d/.test(bullet) ? at : line.from + indent.length;
+      const checked = /x/i.test(state) ? 'true' : state === '-' ? 'mixed' : 'false';
+      ranges.push(Decoration.replace({ widget: new ChecklistBox(n, checked) }).range(from, at + 3));
+    } else {
+      // An indented star can mark a list item; a leading star belongs to a heading.
+      const bullet = /^(?:[ \t]*[-+]|[ \t]+\*)(?=[ \t]|$)/.exec(text);
+      if (bullet) {
+        const end = line.from + bullet[0].length;
+        ranges.push(Decoration.mark({ class: 'org-list-bullet' }).range(end - 1, end));
+      }
     }
     // The heading prefix is structural. Start inline markup at the title so
     // its stars can never pair with each other or with emphasis in the title.
@@ -302,7 +402,7 @@ function updateDecorations(value, tr) {
     if (line && line.number !== candidate.number || to > candidate.to || insert.lines !== 1) local = false;
     line = candidate;
   });
-  const structural = /^(?:[ \t]+|\s*(?:[*#:|]|[-+]\s|\d+[.)]\s|SCHEDULED:|DEADLINE:|CLOSED:|CLOCK:))/;
+  const structural = /^(?:[ \t]+|\s*(?:[*#:|]|<\d{4}-|[-+]\s|\d+[.)](?:\s|$)|SCHEDULED:|DEADLINE:|CLOSED:|CLOCK:))/;
   if (local && line && !structural.test(line.text)) {
     const next = tr.state.doc.line(line.number);
     if (!structural.test(next.text) && !!line.text.trim() === !!next.text.trim()) {
@@ -353,22 +453,26 @@ function fileHeader(doc) {
 }
 function activeSourceRange(state) {
   if (!state.field(editorFocused)) return null;
-  const header = fileHeader(state.doc), head = state.selection.main.head;
-  if (header && head >= header.from && head <= header.to) return header;
+  const head = state.selection.main.head;
   const line = state.doc.lineAt(head);
-  // A file keyword may follow introductory prose, outside the header block.
-  if (/^#\+FILETAGS:/i.test(line.text)) {
-    let formatted = false;
-    state.field(formattedStyle).between(line.from, line.from, (_from, _to, mark) => {
-      if (mark.spec.class === 'org-document-field') formatted = true;
-    });
-    return formatted ? line : null;
-  }
+  let metadata = false;
+  state.field(formattedStyle).between(line.from, line.from, (from, _to, mark) => {
+    if (from === line.from && isMetadataStyle(mark)) metadata = true;
+  });
+  if (metadata) return { from: line.from, to: line.to };
+  let marker;
+  state.field(formattedStyle).between(head, head, (from, to, mark) => {
+    if (mark.spec.widget instanceof ChecklistBox || mark.spec.class === 'org-list-number') marker = { from, to, markerOnly: true };
+  });
+  if (marker) return marker;
   if (!/^\*+\s/.test(line.text)) return null;
   const tags = headingTags.exec(line.text);
   if (!tags) return null;
   const from = line.from + tags.index + tags[0].indexOf(':');
   return head >= from ? { from, to: line.to, tagsOnly: true } : null;
+}
+function isMetadataStyle(mark) {
+  return mark === hiddenDrawerMarker || ['org-document-field', 'org-document-title', 'org-metadata-line', 'org-planning-line'].includes(mark.spec.class);
 }
 class HeaderDivider extends WidgetType {
   toDOM() {
@@ -388,8 +492,10 @@ const headerDivider = EditorView.decorations.compute(['doc', focusRange], state 
 function visibleStyle(state) {
   const styles = state.field(formattedStyle), range = activeSourceRange(state);
   if (!range) return styles;
-  return styles.update({ filterFrom: range.from, filterTo: range.to, filter: (from, _to, mark) =>
-    from < range.from || from > range.to || (range.tagsOnly && !['org-tag-delimiter', 'note-tag'].includes(mark.spec.class)) });
+  if (range.markerOnly) return styles.update({ filterFrom: range.from, filterTo: range.to, filter: (_from, _to, mark) =>
+    !(mark.spec.widget instanceof ChecklistBox || mark.spec.class === 'org-list-number') });
+  return styles.update({ filterFrom: range.from, filterTo: range.to, filter: (from, to, mark) =>
+    (from < range.from && to < range.from) || from > range.to || (range.tagsOnly && !['org-tag-delimiter', 'note-tag'].includes(mark.spec.class)) });
 }
 const orgStyle = StateField.define({
   create: visibleStyle,
@@ -483,7 +589,7 @@ export function createEditor(host, getLinkNotes = () => ({ files: [] })) {
   const liveStyles = [formattedStyle, orgStyle, collapsedLinks(orgStyle), atomicFieldLabels];
   let rawSource = false;
   let foldPress;
-  const foldStar = '.org-marker[role="button"]';
+  const foldStar = '.org-marker[data-fold-star]';
   function toggleHeading(view, marker, recursive) {
     const start = view.state.doc.lineAt(view.posAtDOM(marker)).from;
     const heading = headingRanges(view.state.doc.toString()).find(h => h.start === start);
@@ -518,7 +624,7 @@ export function createEditor(host, getLinkNotes = () => ({ files: [] })) {
     foldService.of((state, from) => [...headingRanges(state.doc.toString()), ...listRanges(state.doc.toString()), ...metadataRanges(state.doc.toString())].find(h => h.start === from && h.to > h.from) || null),
     presentation.of(liveStyles),
     EditorView.domEventHandlers({ pointerdown(event) {
-      const target = event.target.closest(foldStar) || (primaryModifier(event) && !event.altKey && !event.shiftKey && event.target.closest('.source-fold-title'));
+      const target = primaryModifier(event) && !event.altKey && !event.shiftKey && event.target.closest(`${foldStar}, .source-fold-title`);
       const inlineControl = event.target.closest('a, button, [role="checkbox"], [data-checkbox-line], .org-link');
       foldPress = event.button === 0 && target && !inlineControl ? { x: event.clientX, y: event.clientY, target } : null;
       return false;
@@ -532,21 +638,19 @@ export function createEditor(host, getLinkNotes = () => ({ files: [] })) {
           const link = linkAt(view.state, pos);
           if (link) { foldPress = null; event.preventDefault(); view.contentDOM.dispatchEvent(new CustomEvent('follow-link', { bubbles: true, detail: { target: link.target } })); return true; }
         }
-        if (foldPress?.target.matches('.source-fold-title')) { event.preventDefault(); return true; }
+        if (foldPress) { event.preventDefault(); return true; }
       }
       return false;
     }, click(event, view) {
       const marker = event.target.closest(foldStar);
       const pressed = foldPress;
       foldPress = null;
-      if (marker && ((!event.detail) || (pressed && view.state.selection.main.empty))) return toggleHeading(view, marker, primaryModifier(event));
+      if (marker && pressed?.target === marker && primaryModifier(event) && !event.altKey && !event.shiftKey) return toggleHeading(view, marker, true);
       const title = event.target.closest('.source-fold-title');
       if (title && pressed?.target === title && primaryModifier(event) && !event.shiftKey && !event.altKey) return toggleHeading(view, title, false);
-      const box = event.target.closest('[data-checkbox-line]'); if (box) { event.preventDefault(); view.contentDOM.dispatchEvent(new CustomEvent('checkbox-toggle', { bubbles: true, detail: { line: Number(box.dataset.checkboxLine) } })); return true; }
       const task = event.target.closest('[data-task-line]'); if (!task) return false;
       event.preventDefault(); view.contentDOM.dispatchEvent(new CustomEvent('task-toggle', { bubbles: true, detail: { line: Number(task.dataset.taskLine) } })); return true;
     }, keydown(event, view) {
-      const box = event.target.closest('[data-checkbox-line]'); if (box && ['Enter', ' '].includes(event.key)) { event.preventDefault(); box.click(); return true; }
       const task = event.target.closest('[data-task-line]'); if (!task || !['Enter', ' '].includes(event.key)) return false;
       event.preventDefault(); view.contentDOM.dispatchEvent(new CustomEvent('task-toggle', { bubbles: true, detail: { line: Number(task.dataset.taskLine) } })); return true;
     }, drop(event) {
@@ -576,6 +680,15 @@ export function createEditor(host, getLinkNotes = () => ({ files: [] })) {
     })];
   const view = new EditorView({ parent: host, state: EditorState.create({ extensions }) });
   const editor = view.contentDOM;
+  // Capture before Vim or a CodeMirror keymap consumes the keystroke.
+  editor.addEventListener('keydown', event => {
+    if (event.target === editor && !['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) {
+      view.dom.classList.add('editor-keyboard-input');
+    }
+  }, true);
+  const resumePointer = () => view.dom.classList.remove('editor-keyboard-input');
+  view.dom.addEventListener('pointerdown', resumePointer, true);
+  view.dom.addEventListener('pointermove', resumePointer, true);
   editor.moveLine = direction => (direction === 'move-up' ? moveLineUp : moveLineDown)(view);
   editor.isTableRow = () => {
     const line = view.state.doc.lineAt(view.state.selection.main.head);
@@ -598,7 +711,7 @@ export function createEditor(host, getLinkNotes = () => ({ files: [] })) {
     return { line: line.number, column: at - line.from + 1 };
   };
   Object.defineProperties(editor, {
-    value: { get: () => view.state.doc.toString(), set: value => { silent = true; viAdapter?.beforeReset(); view.setState(EditorState.create({ doc: value, extensions })); editor.setLineNumbers(numberMode); viAdapter?.restore(); if (rawSource) editor.setRawSource(true); else editor.setMetadataFolds(metadataRanges(editor.value).map(range => range.start)); silent = false; } },
+    value: { get: () => view.state.doc.toString(), set: value => { silent = true; viAdapter?.beforeReset(); view.setState(EditorState.create({ doc: value, extensions })); editor.setLineNumbers(numberMode); viAdapter?.restore(); if (rawSource) editor.setRawSource(true); else editor.setMetadataFolds(metadataRanges(editor.value).filter(range => range.kind !== 'PROPERTIES').map(range => range.start)); silent = false; } },
     selectionStart: { get: () => view.state.selection.main.from },
     selectionEnd: { get: () => view.state.selection.main.to },
     selectionDirection: { get: () => view.state.selection.main.anchor > view.state.selection.main.head ? 'backward' : 'forward' },
@@ -710,10 +823,17 @@ export function createEditor(host, getLinkNotes = () => ({ files: [] })) {
     const pos = Math.max(0, Math.min(view.state.doc.length, Math.round(anchor.pos)));
     if (anchor.relocate) editor.setSelectionRange(pos, pos);
     view.dispatch({ effects: EditorView.scrollIntoView(pos, { y: 'start', yMargin: 0 }) });
-    view.requestMeasure({ key: editor, read: () => view.coordsAtPos(pos), write: rect => {
-      if (rect && editor.getClientRects().length) view.scrollDOM.scrollTop += rect.top - view.scrollDOM.getBoundingClientRect().top - anchor.offset;
-      restored();
-    } });
+    // CodeMirror applies scrollIntoView after its measure writes. Measure the
+    // rendered line on the following frame so that scroll cannot undo the offset.
+    const doc = view.state.doc;
+    requestAnimationFrame(() => {
+      if (view.state.doc !== doc || !editor.getClientRects().length) return;
+      view.requestMeasure({ key: editor, read: () => view.coordsAtPos(pos), write: rect => {
+        if (!rect || !editor.getClientRects().length) return;
+        view.scrollDOM.scrollTop += rect.top - view.scrollDOM.getBoundingClientRect().top - anchor.offset;
+        restored();
+      } });
+    });
   };
   editor.foldHeading = action => {
     if (action === 'unfold-all') return unfoldAll(view);
@@ -771,17 +891,6 @@ export function createEditor(host, getLinkNotes = () => ({ files: [] })) {
     if (view.scrollDOM.clientHeight) { editor.style.setProperty('--document-tail', `${view.scrollDOM.clientHeight / 2}px`); view.requestMeasure(); }
   });
   tail.observe(view.scrollDOM);
-  // A focused star is a button; consume Space/Enter before editor keymaps
-  // interpret them as text input. Folding can replace the focused mark.
-  const starKey = event => {
-    if (!event.target.matches(foldStar) || !['Enter', ' '].includes(event.key)) return;
-    event.preventDefault(); event.stopPropagation();
-    const pos = view.posAtDOM(event.target);
-    toggleHeading(view, event.target, primaryModifier(event));
-    const { node } = view.domAtPos(pos + 1, -1);
-    (node.nodeType === 3 ? node.parentElement : node).closest(foldStar)?.focus({ preventScroll: true });
-  };
-  view.contentDOM.addEventListener('keydown', starKey, true);
   const updateInputMode = () => view.dispatch({ effects: inputModeChanged.of(null) });
   starPointer.addListener(updateInputMode);
   editor.dispose = () => { starPointer.removeListener(updateInputMode); tail.disconnect(); document.removeEventListener('appearance-change', editor.refresh); document.removeEventListener('pointerdown', clearJump); document.removeEventListener('keydown', clearJump); view.destroy(); };

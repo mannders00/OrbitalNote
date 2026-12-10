@@ -15,10 +15,13 @@ export function createDocumentView(surface, editor) {
     if (matchMedia('(hover: hover)').matches) return;
     // Task states, links, and heading controls retain their own actions.
     if (event.target.closest('button, a, input, [role="button"]')) return;
-    const heading = event.target.closest('.preview-list-label');
-    const reveal = heading && !heading.classList.contains('heading-controls-visible');
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !window.getSelection()?.isCollapsed) return;
+    const heading = event.target.closest('.preview-heading-title')?.closest('[data-source-heading]');
+    const item = event.target.closest('.preview-list-label');
+    const revealItem = item && !item.classList.contains('heading-controls-visible');
     preview.querySelectorAll('.heading-controls-visible').forEach(el => el.classList.remove('heading-controls-visible'));
-    if (reveal) heading.classList.add('heading-controls-visible');
+    if (heading) heading.classList.add('heading-controls-visible');
+    else if (revealItem) item.classList.add('heading-controls-visible');
   });
   for (const event of ['wheel', 'touchstart', 'pointerdown', 'keydown']) preview.addEventListener(event, cancel, { passive: true });
   const observer = new ResizeObserver(() => {
@@ -51,11 +54,10 @@ export function createDocumentView(surface, editor) {
     const metadata = editor.metadataRanges();
     for (const details of preview.querySelectorAll('details')) {
       const summary = details.querySelector(':scope > summary');
-      if (!['Properties','Activity'].includes(summary?.textContent)) continue;
+      if (summary?.textContent !== 'Activity') continue;
       const heading = details.closest('[class^="outline-text-"]')?.previousElementSibling;
       const owner = heading?.dataset.sourceHeading === undefined ? -1 : Number(heading.dataset.sourceHeading);
-      const kinds = summary.textContent === 'Properties' ? ['PROPERTIES'] : ['LOGBOOK','HISTORY'];
-      const ranges = metadata.filter(range => range.headingStart === owner && kinds.includes(range.kind));
+      const ranges = metadata.filter(range => range.headingStart === owner && ['LOGBOOK','HISTORY'].includes(range.kind));
       if (!ranges.length) continue;
       details.open = ranges.some(range => !range.folded);
       summary.onclick = event => {
@@ -90,7 +92,7 @@ export function createDocumentView(surface, editor) {
         const stop = nextHeading ? offsets.indexOf(Number(nextHeading.dataset.sourceHeading)) : lines.length;
         const content = plain(el.textContent);
         for (let i = cursor; i < stop; i++) {
-          if (el.matches('.src') && /^\s*#\+begin_src\b/i.test(lines[i]) || el.matches('details') && /^\s*:(?:PROPERTIES|LOGBOOK):/i.test(lines[i])) { line = i; break; }
+          if (el.matches('.src') && /^\s*#\+begin_src\b/i.test(lines[i]) || el.matches('.heading-properties') && /^\s*:PROPERTIES:/i.test(lines[i]) || el.matches('details') && /^\s*:LOGBOOK:/i.test(lines[i])) { line = i; break; }
           const text = plain(lines[i]);
           if (text && !/^\s*(#\+|:[\w]+:)/.test(lines[i]) && (content.startsWith(text) || text.startsWith(content) && content)) { line = i; break; }
         }

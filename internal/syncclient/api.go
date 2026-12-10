@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -24,14 +25,33 @@ type APIError struct {
 
 func (e *APIError) Error() string { return e.Message }
 func NewAPI(origin, token string) (*API, error) {
+	return newAPI(origin, token, false)
+}
+
+// Only explicit trusted-folder connections may use HTTP on a private VPN IP.
+func NewFolderAPI(origin, token string) (*API, error) {
+	return newAPI(origin, token, true)
+}
+func newAPI(origin, token string, folder bool) (*API, error) {
 	origin = strings.TrimRight(strings.TrimSpace(origin), "/")
 	u, err := url.Parse(origin)
-	if err != nil || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost"))) {
+	if err != nil || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost" || folder && net.ParseIP(u.Hostname()).IsPrivate()))) {
 		return nil, errors.New("use an HTTPS server origin, or HTTP localhost for development")
 	}
-	return &API{URL: origin, Token: token, HTTP: &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("sync server redirects are not allowed") }}}, nil
+	client := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("sync server redirects are not allowed") }}
+	if folder && u.Scheme == "http" && net.ParseIP(u.Hostname()).IsPrivate() {
+		// Route the owner credential directly through the configured tunnel,
+		// not through an HTTP proxy inherited from the desktop environment.
+		transport := http.DefaultTransport.(*http.Transport).Clone()
+		transport.Proxy = nil
+		client.Transport = transport
+	}
+	return &API{URL: origin, Token: token, HTTP: client}, nil
 }
 func (a *API) Request(ctx context.Context, method, path string, input, output any) error {
+	return a.request(ctx, method, path, input, output, MaxCipher)
+}
+func (a *API) request(ctx context.Context, method, path string, input, output any, limit int64) error {
 	var body io.Reader
 	if input != nil {
 		b, err := json.Marshal(input)
@@ -55,11 +75,11 @@ func (a *API) Request(ctx context.Context, method, path string, input, output an
 		return err
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, MaxCipher+1))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return err
 	}
-	if len(data) > MaxCipher {
+	if int64(len(data)) > limit {
 		return errors.New("server response too large")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {

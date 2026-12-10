@@ -2,6 +2,7 @@
 
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
+#import <objc/runtime.h>
 
 void orgWorkspaceInputDefaults(void) {
     // Application-domain preferences: do not change the user's system defaults.
@@ -20,12 +21,10 @@ static WKWebView *findWebView(NSView *view) {
     return nil;
 }
 
-void orgCenterWindowControls(void *nativeWindow, double cssHeight) {
-    NSWindow *window = (NSWindow *)nativeWindow;
-    if (window.styleMask & NSWindowStyleMaskFullScreen) return;
-    WKWebView *webView = findWebView(window.contentView);
-    CGFloat height = cssHeight * webView.pageZoom;
-    if (!isfinite(height) || height < 16 || height > 256) return;
+static char controlsHeightKey;
+
+static void alignWindowControls(NSWindow *window, CGFloat height) {
+    if (window.miniaturized || (window.styleMask & NSWindowStyleMaskFullScreen)) return;
 
     NSButton *close = [window standardWindowButton:NSWindowCloseButton];
     NSButton *minimize = [window standardWindowButton:NSWindowMiniaturizeButton];
@@ -36,18 +35,49 @@ void orgCenterWindowControls(void *nativeWindow, double cssHeight) {
     // Keep the buttons in AppKit's title bar so hover, hit testing and the
     // green button's window-management menu still use their native behavior.
     NSRect frame = container.frame;
-    frame.origin.y = NSMaxY(frame) - height;
-    frame.size.height = height;
-    container.frame = frame;
-    [container layoutSubtreeIfNeeded];
+    if (frame.size.height != height) {
+        frame.origin.y = NSMaxY(frame) - height;
+        frame.size.height = height;
+        container.frame = frame;
+        [container layoutSubtreeIfNeeded];
+    }
     NSRect group = NSUnionRect(NSUnionRect(close.frame, minimize.frame), zoom.frame);
-    NSPoint target = [bar convertPoint:NSMakePoint(43, NSMaxY(window.contentView.frame) - height / 2) fromView:nil];
+    NSRect content = [bar convertRect:window.contentView.bounds fromView:window.contentView];
+    CGFloat centerY = bar.isFlipped ? NSMinY(content) + height / 2 : NSMaxY(content) - height / 2;
+    CGFloat dx = round(NSMinX(content) + 43 - NSMidX(group));
+    CGFloat dy = round(centerY - NSMidY(group));
+    if (dx == 0 && dy == 0) return;
     for (NSButton *button in @[close, minimize, zoom]) {
         NSPoint origin = button.frame.origin;
-        origin.x += round(target.x - NSMidX(group));
-        origin.y += round(target.y - NSMidY(group));
+        origin.x += dx;
+        origin.y += dy;
         [button setFrameOrigin:origin];
     }
+}
+
+// AppKit can lay out the title bar again without resizing the web view.
+// Reconcile after native updates, writing frames only when they moved.
+@interface OrgWindowControls : NSObject
+@end
+@implementation OrgWindowControls
++ (void)windowUpdated:(NSNotification *)notification {
+    NSWindow *window = notification.object;
+    NSNumber *height = objc_getAssociatedObject(window, &controlsHeightKey);
+    if (height) alignWindowControls(window, height.doubleValue);
+}
+@end
+
+void orgCenterWindowControls(void *nativeWindow, double cssHeight) {
+    NSWindow *window = (NSWindow *)nativeWindow;
+    CGFloat height = cssHeight * findWebView(window.contentView).pageZoom;
+    if (!isfinite(height) || height < 16 || height > 256) return;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        [[NSNotificationCenter defaultCenter] addObserver:[OrgWindowControls class]
+            selector:@selector(windowUpdated:) name:NSWindowDidUpdateNotification object:nil];
+    });
+    objc_setAssociatedObject(window, &controlsHeightKey, @(height), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    alignWindowControls(window, height);
 }
 
 void orgWorkspaceZoom(void *nativeWindow, int direction) {

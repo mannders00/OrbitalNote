@@ -128,8 +128,20 @@ its recovery key. Use that key to connect your other device.
 
 Hosted Sync connects to OrbitalNote automatically. Choose **Sign in to
 OrbitalNote**, approve the device code in your browser, and return to the app.
-Sign-in finishes automatically. To use your own server, choose **Self-hosted
-server** in Sync settings and enter its URL. See [Self-hosted Sync](docs/self-hosted-sync.md).
+Sign-in finishes automatically. Existing encrypted servers use **Self-hosted encrypted server**.
+
+**On a Raspberry Pi**, run one `orbitalnote-daemon` for both the browser editor
+and native sync to an ordinary folder. Build a 64-bit Pi package with
+`bash server/daemon/build-browser-daemon.sh`. On the Pi, for example:
+
+```sh
+./orbitalnote-daemon -addr 10.7.0.1:9241 ~/Notes
+```
+
+Use the Pi's own WireGuard address. Open that origin in a browser, then choose
+**Trusted folder daemon** in updated native apps. See the [Pi setup guide](server/daemon/folder.md)
+for pairing and conflicts, and the [workspace roadmap](server/daemon/workspace-roadmap.md)
+for encrypted hosting and collaboration.
 
 [**Get Sync preview**](https://sync.orbitalnote.org/signup)
 · [Sync setup guide](https://orbitalnote.org/docs/sync.html)

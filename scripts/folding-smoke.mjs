@@ -21,6 +21,8 @@ try {
   const sourceTitle = editor.locator('.source-fold-title').filter({ hasText: /^Parent$/ });
   await sourceTitle.click();
   assert.match(await editor.innerText(), /Parent body/);
+  await editor.locator('.org-marker[data-fold-star]').first().click();
+  assert.match(await editor.innerText(), /Parent body/);
   await sourceTitle.click({ modifiers: ['ControlOrMeta'] });
   assert.doesNotMatch(await editor.innerText(), /Parent body/);
   assert.equal((await editor.evaluate(el => el.getHeadingFolds())).length, 1, 'Title shortcut is not recursive');
@@ -32,9 +34,8 @@ try {
   assert.match(await editor.innerText(), /Sibling body/);
   await note.getByRole('button', { name: 'Expand heading: Parent', exact: true }).click();
   assert.match(await editor.innerText(), /Child body/);
-  assert.equal(await editor.locator('.org-marker[role="button"]').count(), 3);
-  const parentStars = editor.getByRole('button', { name: 'Collapse heading: Parent', exact: true });
-  await parentStars.focus();
+  assert.equal(await editor.locator('.org-marker[data-fold-star]').count(), 3);
+  await editor.getByRole('button', { name: 'Collapse heading: Parent', exact: true }).focus();
   await page.keyboard.press('Enter');
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Expand heading: Parent');
   await page.keyboard.press('Space');
@@ -56,10 +57,12 @@ try {
   await note.locator('.ui-preview-toggle').click();
   await note.locator('.ui-preview [data-source-heading]').first().hover();
   await note.locator('.ui-preview .preview-heading-title').first().click();
+  assert.ok(await note.locator('.ui-preview p').filter({ hasText: 'Child body' }).isVisible());
+  await note.locator('.ui-preview .preview-title-disclosure').first().click();
   assert.ok(await note.locator('.ui-preview p').filter({ hasText: 'Child body' }).isHidden());
   const sibling = note.locator('.ui-preview [data-source-heading]').filter({ hasText: 'Sibling' });
   await sibling.hover();
-  await sibling.locator('.preview-heading-title').click();
+  await sibling.locator('.preview-title-disclosure').click();
   assert.ok(await note.locator('.ui-preview p').filter({ hasText: 'Sibling body' }).isHidden());
   assert.ok((await editor.evaluate(el => el.getHeadingFolds())).includes(source.replaceAll('\r\n', '\n').indexOf('* Sibling')));
   await palette('Unfold all headings');

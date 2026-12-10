@@ -1,11 +1,17 @@
-# OrbitalNote 1.0.0-beta.17
+# OrbitalNote 1.0.0-beta.18
 
 This is a prerelease of OrbitalNote 1.0.
 
 ## New in this beta
 
-- Click or tap a preview title to fold. In formatted source, click the heading stars or Cmd/Ctrl-click the title; plain title clicks still place the caret.
-- Open preview heading actions with Cmd/Ctrl-click, or change the shortcut in Settings. On touch devices you can optionally replace the actions button with a long-press on the preview title or source stars.
+- Use the chevron to fold or expand a heading. Plain clicks on titles and stars no longer fold. On touch devices and in narrow panes the controls sit on the right, so placing the caret does not shift the title. Tap a preview title on touch to reveal its actions.
+- Click the label or date of a Scheduled, Deadline, or Event entry to edit its task. Moving the caret into a metadata line reveals that line’s source while other headings stay formatted.
+- Click checklist text to edit it, or the box to toggle it. Nested lists have a deeper visual indent without changing the saved Org file.
+- Switching from preview to edit and back now restores the exact preview scroll position when you haven’t scrolled in the editor.
+
+## Included from beta.17
+
+- Configurable preview heading-action shortcuts and optional touch long-press actions.
 - New soft white writing bars app icon and updated horizontal spacing in the editable note header.
 
 ## Included from beta.16

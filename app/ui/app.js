@@ -1,4 +1,5 @@
 import { call, chooseWorkspace, native, onClose, onCloseTab, quit, openExternal, centerWindowControls, setNativeTheme, zoomNative } from './api.js';
+import { propertyLabel } from './property-label.js';
 import { createShortcuts } from './shortcuts.js';
 import { setupRibbon } from './ribbon.js';
 import { createActionHistory } from './action-history.js';
@@ -82,7 +83,7 @@ function renderDocumentViews(path) {
 function duplicateDocument(path = active, edge, restored) {
   const original = current()?.surface.dataset.path === path ? current() : tabs.get(path);
   if (!original) return;
-  const id = restored?.id || 'copy:' + crypto.randomUUID();
+  const id = restored?.id || 'copy:' + (crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join(''));
   const t = { viewID: id, mode: restored?.mode || original.mode, position: original.surface.querySelector('[data-ui="source"]').selectionStart, scroll: original.surface.querySelector('[data-ui="source"]').scrollTop };
   const filePath = path;
   Object.defineProperty(t, 'path', { get: () => t.surface?.dataset.path || filePath });
@@ -382,9 +383,10 @@ function createDocumentSurface(path, t) {
     const changed = await call('Edit', { source: buffer, line: e.detail.line, operation: 'checkbox' });
     if (tabs.get(surface.dataset.path) === t && t.buffer === buffer) applySource(editor, buffer, changed);
   }));
+  editor.addEventListener('edit-planning', focused(e => editTaskAtCursor(e.detail.kind, e.detail.line)));
   editor.addEventListener('heading-menu', focused(async e => {
     const offset = editor.value.split('\n').slice(0, e.detail.line - 1).reduce((n, line) => n + line.length + 1, 0);
-    editor.setSelectionRange(offset, offset); showHeadingMenu(e.detail.button);
+    showHeadingMenu(e.detail.button, () => editor.setSelectionRange(offset, offset));
   }));
   editor.addEventListener('follow-link', focused(e => followNoteLink(e.detail.target, surface.dataset.path)));
   find('preview').addEventListener('click', focused(async e => {
@@ -497,13 +499,11 @@ async function refreshData() {
   if (!id) return;
   if (workspace.warnings.length) notify(workspace.warnings.join('\n'), 'error');
   const [data, tagData] = await Promise.all([call('Calendar', { id }), call('Tags', { id })]); if (id !== workspace.id) return; baseEntries = data; occurrenceRange = ''; updateOccurrences(); tags = tagData;
-  $('workspace-name').textContent = workspace.folderRole ? `${workspace.name} · ${workspace.folderRole}` : workspace.name;
+  $('workspace-name').textContent = workspace.name;
   if (workspace.folderRole) {
-    $('folder-tools').hidden = false;
-    $('folder-tools').lastElementChild.textContent = workspace.folderRole === 'owner' ? 'Share workspace…' : 'Workspace access';
     $('settings-open').textContent = 'Workspace access…';
     document.body.dataset.folderRole = workspace.folderRole;
-    $('open-workspace').title = 'Workspace access and history';
+    $('open-workspace').title = 'Workspace access';
   }
   $('agenda-count').textContent = entries.filter(e => !e.done && e.stamp.date === today()).length || '';
   $('today-label').textContent = dateLabel(today());
@@ -599,7 +599,7 @@ function renderContext(doc, surface = activeSurface) {
     for (const details of outline.querySelectorAll('details')) details.open = !closed.has(details.dataset.key);
   }
   renderLocalGraph(doc, surface);
-  const sidebarField = (key,value,keyword) => `<button data-sidebar-field="${esc(key)}" data-keyword="${keyword}"><strong>${esc((keyword ? noteFields : propertyLabels)[key] || key)}</strong> ${keyword && key === 'FILETAGS' ? noteTags(value) : esc(value)}</button>`;
+  const sidebarField = (key,value,keyword) => `<button data-sidebar-field="${esc(key)}" data-keyword="${keyword}"><strong>${esc(keyword ? noteFields[key] || key : propertyLabel(key))}</strong> ${keyword && key === 'FILETAGS' ? noteTags(value) : esc(value)}</button>`;
   setHTML(surface.uiElements.get('properties'), Object.entries(doc.metadata || {}).map(([k,v]) => sidebarField(k,v,true)).join('') + Object.entries(doc.properties || {}).map(([k,v]) => sidebarField(k,v,false)).join('') + '<button data-sidebar-field="">+ Add property</button>');
 }
 async function renderLocalGraph(doc, surface) {
@@ -619,7 +619,6 @@ async function renderLocalGraph(doc, surface) {
 }
 function setHTML(element, html) { patchHTML(element, html); }
 const noteFields = { TITLE: 'Title', FILETAGS: 'Tags', DESCRIPTION: 'Description', AUTHOR: 'Author', CATEGORY: 'Category' };
-const propertyLabels = { OWNER: 'Owner', EFFORT: 'Effort', LOCATION: 'Location', CUSTOM_ID: 'Custom ID', ID: 'ID' };
 function displayFieldValue(key,value) {
   if (key !== 'EFFORT') return value;
   const duration = /^(\d+):([0-5]\d)$/.exec(value);
@@ -635,7 +634,7 @@ function editDisplayedValue(button, key, keyword, t, heading = null) {
   const original = keyword ? t.metadata?.[key] : (heading ? heading.properties : t.properties)?.[key];
   const row = document.createElement('form');
   row.className = 'note-value-edit';
-  row.innerHTML = `<label>${esc((keyword ? noteFields : propertyLabels)[key] || key)}<input required></label><button type="submit">Save</button><button type="button">Cancel</button>`;
+  row.innerHTML = `<label>${esc(keyword ? noteFields[key] || key : propertyLabel(key))}<input required></label><button type="submit">Save</button><button type="button">Cancel</button>`;
   const input = row.querySelector('input');
   input.value = original ?? '';
   button.hidden = true; button.after(row); input.focus(); input.select();
@@ -658,7 +657,7 @@ function noteHeader(t) {
   const meta = t.metadata || {};
   const title = meta.TITLE?.trim();
   const field = (key, value, keyword) => {
-    const label = (keyword ? noteFields : propertyLabels)[key] || key;
+    const label = keyword ? noteFields[key] || key : propertyLabel(key);
     const display = key === 'FILETAGS' && keyword ? noteTags(value) : esc(displayFieldValue(key,value));
     return `<button class="note-detail" data-note-field="${esc(key)}" data-keyword="${keyword}"><span>${esc(label)}</span><strong>${display}</strong></button>`;
   };
@@ -677,7 +676,7 @@ async function editNoteField(initial = '', keyword = false, heading = null) {
   const choices = [];
   if (!heading) for (const [key,label] of Object.entries(noteFields)) choices.push({key,label,keyword:true,value:doc.metadata?.[key]});
   for (const key of new Set([...Object.keys(props), 'OWNER','EFFORT','LOCATION','CUSTOM_ID'])) {
-    choices.push({key,label:propertyLabels[key] || key,value:props[key]});
+    choices.push({key,label:propertyLabel(key),value:props[key]});
   }
   const selected = choices.findIndex(c => c.key === initial && !!c.keyword === keyword);
   const form = dialog(heading ? 'Heading properties' : 'File properties',
@@ -812,7 +811,15 @@ function setPreview(t, html) {
   for (const details of preview.querySelectorAll('details')) {
     if (details.querySelector(':scope > summary')?.textContent !== 'Properties') continue;
     if (!t.focusTitle && !details.closest('[id^="outline-container-"]') && Object.keys(t.properties || {}).length) details.remove();
-    else details.classList.add('preview-properties');
+    else {
+      const table = details.querySelector(':scope > table');
+      if (!table) continue;
+      table.classList.add('heading-properties');
+      table.setAttribute('aria-label', 'Properties');
+      details.replaceWith(table);
+      const planning = table.nextElementSibling;
+      if (planning?.classList.contains('preview-planning')) table.before(planning);
+    }
   }
   const checkboxLines = []; let block = false, drawer = false;
   t.buffer.split('\n').forEach((line, index) => {
@@ -849,6 +856,11 @@ function setPreview(t, html) {
       tag.classList.add('note-tag');
       tag.style.setProperty('--tag-ink', tagInk(tag.textContent.trim()));
     }
+    // The exporter starts the heading with a newline. After an inline gutter
+    // anchor that newline would render as a space before the title.
+    if (heading.firstChild?.nodeType === Node.TEXT_NODE) {
+      heading.firstChild.data = heading.firstChild.data.trimStart();
+    }
     const controls = document.createElement('span'); controls.className = 'heading-gutter-anchor'; heading.prepend(controls);
     const task = previewOutline.get(heading.id);
     if (task) {
@@ -864,15 +876,15 @@ function setPreview(t, html) {
         const offset = t.buffer.split('\n').slice(0, task.line - 1).reduce((n, line) => n + line.length + 1, 0);
         source.setSelectionRange(offset, offset); t.previewHeading = heading.id;
       };
-      const details = heading.nextElementSibling?.querySelector(':scope > details.preview-properties');
-      if (details?.firstElementChild?.textContent === 'Properties') {
-        for (const row of details.querySelectorAll('tr')) {
+      const properties = heading.nextElementSibling?.querySelector(':scope > table.heading-properties');
+      if (properties) {
+        for (const row of properties.rows) {
           const key = row.firstElementChild.textContent, cell = row.querySelector('td');
           if (!cell || !Object.hasOwn(task.properties || {}, key)) continue;
           const button = document.createElement('button');
           button.className = 'property-cell'; button.textContent = displayFieldValue(key,cell.textContent);
-          button.setAttribute('aria-label', `Edit ${propertyLabels[key] || key}: ${button.textContent}`);
-          row.firstElementChild.textContent = propertyLabels[key] || key;
+          button.setAttribute('aria-label', `Edit ${propertyLabel(key)}: ${button.textContent}`);
+          row.firstElementChild.textContent = propertyLabel(key);
           cell.replaceChildren(button);
           button.onclick = () => { selectHeading(); editDisplayedValue(button,key,false,t,task); };
         }
@@ -883,7 +895,7 @@ function setPreview(t, html) {
       }
       const menu = document.createElement('button'); menu.type = 'button'; menu.className = 'heading-menu-button'; menu.innerHTML = icon('kebab');
       menu.setAttribute('aria-label', 'Heading actions'); menu.setAttribute('aria-haspopup', 'menu');
-      menu.addEventListener('click', e => { e.stopPropagation(); selectHeading(); showHeadingMenu(menu); }); controls.append(menu);
+      menu.addEventListener('click', e => { e.stopPropagation(); showHeadingMenu(menu, selectHeading); }); controls.append(menu);
       const state = heading.querySelector('.todo');
       if (state && task.state) {
         const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = `task-state ${task.done ? 'org-done' : 'org-todo'}`; toggle.textContent = task.state;
@@ -910,8 +922,7 @@ function setPreview(t, html) {
           menu.click(); return;
         }
         if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-        selectHeading();
-        heading.updateFold?.(!heading.classList.contains('is-folded'));
+        t.previewHeading = heading.id;
       });
     }
     const body = heading.nextElementSibling;
@@ -919,28 +930,21 @@ function setPreview(t, html) {
     // Keep the accessible disclosure separate from the selectable title: Org
     // titles may contain links, which must not be nested inside a button.
     const button = document.createElement('button'); button.type = 'button'; button.className = 'preview-title-disclosure';
-    const ellipsis = document.createElement('button'); ellipsis.type = 'button'; ellipsis.className = 'preview-heading-ellipsis';
-    ellipsis.textContent = '…'; ellipsis.setAttribute('aria-label', `Expand heading: ${title}`);
+    button.innerHTML = icon('right');
     button.setAttribute('aria-controls', body.id);
-    ellipsis.setAttribute('aria-controls', body.id);
     heading.updateFold = (collapsed, sync = true) => {
       body.hidden = collapsed;
       heading.classList.toggle('is-folded', collapsed);
-      ellipsis.hidden = !collapsed;
       button.setAttribute('aria-expanded', String(!collapsed));
       button.setAttribute('aria-label', `${collapsed ? 'Expand' : 'Collapse'} heading: ${title}`);
       if (sync && heading.dataset.sourceHeading !== undefined) t.documentView.fold(Number(heading.dataset.sourceHeading), collapsed);
     };
     heading.updateFold(false, false);
-    button.addEventListener('click', () => { t.previewHeading = heading.id; heading.updateFold(!body.hidden); });
-    ellipsis.addEventListener('click', e => {
-      e.preventDefault(); e.stopPropagation();
+    button.addEventListener('click', e => {
       t.previewHeading = heading.id;
-      button.focus({ preventScroll: true });
-      t.documentView.fold(Number(heading.dataset.sourceHeading), false, primaryModifier(e));
+      t.documentView.fold(Number(heading.dataset.sourceHeading), !body.hidden, primaryModifier(e));
     });
-    heading.insertBefore(ellipsis, heading.querySelector('.heading-clock-status'));
-    heading.querySelector('.preview-heading-title').before(button);
+    controls.prepend(button);
   }
   if (preview.querySelector('.src-mermaid, .src-latex') || /\\\(|\\\[|\$/.test(preview.textContent)) {
     import('./vendor/rich.js').then(module => module.renderRichPreview(preview)).catch(fail);
@@ -1388,7 +1392,8 @@ function entryHTML(e) {
   const kind = { scheduled: 'Scheduled', deadline: 'Deadline', event: 'Event', timestamp: 'Event', todo: 'Unscheduled', completed: 'Completed' }[e.stamp.kind] || e.stamp.kind;
   const detail = [overdue && time, kind, e.projected && 'Projected', e.stamp.repeater].filter(Boolean).join(' · ');
   const tags = [...new Set([...e.tags, ...(e.fileTags || [])])].slice(0, 2).map(t => `<span class="entry-tag" style="--tag-color:${tagColor(t)}">${esc(t)}</span>`).join('');
-  return `<div data-key="${esc(e.path+':'+e.line+':'+e.stamp.kind+':'+e.stamp.date+':'+e.stamp.time)}" class="agenda-row ${e.done ? 'completed' : ''} ${e.projected ? 'projected' : ''}">${e.state ? (e.stamp.kind === 'completed' && !canReopen) || e.projected ? `<span class="task-state ${e.done ? 'org-done' : 'org-todo'}" title="${esc(e.state)}"><span>${esc(e.state)}</span></span>` : `<button class="agenda-complete task-state ${e.done ? 'org-done' : 'org-todo'}" data-complete="${index}" title="${esc(e.state)}" aria-label="${e.done ? 'Reopen' : 'Mark'} ${esc(e.title)}${e.done ? '' : ' as done'}"><span>${esc(e.state)}</span></button>` : ''}<div role="group" tabindex="0" aria-label="Open task: ${esc(e.title)}" title="${esc(e.title)}" class="agenda-entry ${esc(e.stamp.kind)} ${overdue ? 'is-overdue' : ''}" ${entryColorStyle(e)} data-open="${esc(e.path)}" data-line="${e.line}"><span class="entry-main"><strong>${taskTitleHTML(e.title, e.path)}</strong><span class="entry-meta"><small class="entry-source" title="${esc(e.path)}">${esc(e.path)}</small>${tags}</span></span><span class="entry-date"><span class="entry-when">${esc(when)}</span><small>${esc(detail)}</small></span></div>${actions}</div>`;
+  const priority = e.priority ? `<span class="priority priority-${esc(e.priority.toLowerCase())}" title="Priority ${esc(e.priority)}">[${esc(e.priority)}]</span>` : '';
+  return `<div data-key="${esc(e.path+':'+e.line+':'+e.stamp.kind+':'+e.stamp.date+':'+e.stamp.time)}" class="agenda-row ${e.done ? 'completed' : ''} ${e.projected ? 'projected' : ''}">${e.state ? (e.stamp.kind === 'completed' && !canReopen) || e.projected ? `<span class="task-state ${e.done ? 'org-done' : 'org-todo'}" title="${esc(e.state)}"><span>${esc(e.state)}</span></span>` : `<button class="agenda-complete task-state ${e.done ? 'org-done' : 'org-todo'}" data-complete="${index}" title="${esc(e.state)}" aria-label="${e.done ? 'Reopen' : 'Mark'} ${esc(e.title)}${e.done ? '' : ' as done'}"><span>${esc(e.state)}</span></button>` : ''}<div role="group" tabindex="0" aria-label="Open task: ${esc(e.title)}" title="${esc(e.title)}" class="agenda-entry ${esc(e.stamp.kind)} ${overdue ? 'is-overdue' : ''}" ${entryColorStyle(e)} data-open="${esc(e.path)}" data-line="${e.line}"><span class="entry-main"><span class="entry-title">${priority}<strong>${taskTitleHTML(e.title, e.path)}</strong></span><span class="entry-meta"><small class="entry-source" title="${esc(e.path)}">${esc(e.path)}</small>${tags}</span></span><span class="entry-date"><span class="entry-when">${esc(when)}</span><small>${esc(detail)}</small></span></div>${actions}</div>`;
 }
 async function editAgendaTask(item) {
   if (!item) return;
@@ -1511,9 +1516,12 @@ function renderAgenda() {
     const key = !d ? 'Unscheduled' : !(agendaFilter === 'today' && selectedDay !== now) && !e.done && d < now && ['scheduled', 'deadline'].includes(e.stamp.kind) ? 'Overdue' : d === now ? 'Today' : dateLabel(d);
     if (!groups.has(key)) groups.set(key, []); groups.get(key).push(e);
   }
-  const html = [...groups].map(([label, items]) => `<section data-key="${esc(label)}" class="agenda-group ${label === 'Overdue' ? 'overdue' : ''}"><h2>${esc(label)} <small>${items.length}</small></h2>${items.map(entryHTML).join('')}</section>`).join('') || empty('No tasks in this view', entries.length ? 'Try another day or adjust your search and filters.' : 'Create a task to start planning your day.');
+  // Keep the date sections and use their existing time order to break ties.
+  const byPriority = (a, b) => Number(!a.priority) - Number(!b.priority) || (a.priority || '').localeCompare(b.priority || '');
+  const priorityRows = items => items.sort(byPriority).map(entryHTML).join('');
+  const html = [...groups].map(([label, items]) => `<section data-key="${esc(label)}" class="agenda-group ${label === 'Overdue' ? 'overdue' : ''}"><h2>${esc(label)} <small>${items.length}</small></h2>${priorityRows(items)}</section>`).join('') || empty('No tasks in this view', entries.length ? 'Try another day or adjust your search and filters.' : 'Create a task to start planning your day.');
   const clocks = runningClocks();
-  patchHTML($('agenda-list'), (clocks.length ? `<section data-key="clocked" class="agenda-group clocked"><h2>Clocked</h2>${clocks.map(entryHTML).join('')}</section>` : '') + html);
+  patchHTML($('agenda-list'), (clocks.length ? `<section data-key="clocked" class="agenda-group clocked"><h2>Clocked</h2>${priorityRows(clocks)}</section>` : '') + html);
   renderClocks();
 }
 function calendarMatches(e) {
@@ -1552,7 +1560,6 @@ function setCalendarGrid(html) {
   for (const target of grid.querySelectorAll('[tabindex], a')) target.tabIndex = -1;
 }
 function renderCalendar() {
-  $('calendar-daily-note').hidden = calendarMode !== 'day' || dateKey(calendarDate) !== today() || !workspace.id || workspace.folderRole === 'viewer';
   if (updateOccurrences()) renderAgenda();
   calendarQuery.update(entries, workspace.key);
   document.querySelectorAll('[data-calendar]').forEach(b => { b.classList.toggle('active', b.dataset.calendar === calendarMode); b.setAttribute('aria-pressed', String(b.dataset.calendar === calendarMode)); });
@@ -1677,9 +1684,9 @@ async function toggleEditorTask(path, t, editor, before, line) {
     notify('Occurrence completed. Click the task badge again to undo.');
   } else editorRepeatUndo.delete(editor);
 }
-async function editTaskAtCursor(kindOverride) {
+async function editTaskAtCursor(kindOverride, targetLine) {
   const t = current(), editor = source, path = active, buffer = t.buffer;
-  const line = buffer.slice(0, editor.selectionStart).split('\n').length;
+  const line = targetLine ?? buffer.slice(0, editor.selectionStart).split('\n').length;
   const doc = await call('Preview', { source: buffer });
   const heading = doc.headings.filter(h => h.line <= line).at(-1);
   if (!heading) { notify('Place the cursor inside a heading to create a task.'); return; }
@@ -1822,7 +1829,7 @@ async function headingAction(operation) {
     const data = await dialog('Task state', `<p class="field-scope">${esc(heading.title)}</p><label>State<select name="state" data-native><option value="">Regular heading</option>${(doc.workflow || []).map(state => `<option ${state === heading.state ? 'selected' : ''}>${esc(state)}</option>`).join('')}</select></label>`, 'Apply state');
     if (!data) return; value = data.get('state');
   } else if (operation === 'priority') {
-    const existing = buffer.split('\n')[heading.line - 1].match(/\[#([A-Z0-9])\]/)?.[1] || '';
+    const existing = heading.priority || '';
     const data = await dialog('Heading priority', `<label>Priority<select name="priority">${[['','None'],['A','A · High'],['B','B · Normal'],['C','C · Low'], ...(!['','A','B','C'].includes(existing) ? [[existing,existing]] : [])].map(([v,label]) => `<option value="${v}" ${v === existing ? 'selected' : ''}>${label}</option>`).join('')}</select></label>`, 'Save priority');
     if (!data) return; value = data.get('priority');
   }
@@ -1859,7 +1866,7 @@ async function insertContent(kind) {
   if (block && from > 0 && before[from - 1] !== '\n') text = '\n' + text;
   replaceSelection(editor, text, from, to);
 }
-function showHeadingMenu(anchor = source) {
+function showHeadingMenu(anchor = source, selectHeading) {
   if (!current() || view !== 'document') return;
   const heading = anchor.closest('[data-source-heading]');
   const folds = !heading || heading.updateFold ? [['Fold / unfold', () => headingFoldCommand('toggle')]] : [];
@@ -1869,12 +1876,13 @@ function showHeadingMenu(anchor = source) {
   }
   const actions = [
     ['Edit task…', () => editTaskAtCursor(), 'Planning'], ['Task state…', () => headingAction('set-state')], ['Schedule work…', () => editTaskAtCursor('scheduled')], ['Set deadline…', () => editTaskAtCursor('deadline')], ['Set event date…', () => editTaskAtCursor('event')],
-    ['More task actions…', () => showActionMenu(anchor,'Task actions',[['Set priority…', () => headingAction('priority')],['Clock in / out', clockHeading]])],
+    ['Set priority…', () => headingAction('priority')], ['Clock in / out', clockHeading],
     ['Properties…', () => headingAction('property'), 'Heading'], ['Tags…', () => headingAction('tags')], ['Add subheading…', () => headingAction('child')],
     ['Focus on heading', focusHeading, 'Outline'], ['Copy section link', () => headingAction('copy-link')], ...folds,
     ['Move section…', () => showActionMenu(anchor,'Move section',[['Move up', () => editorCommand('move-up')],['Move down', () => editorCommand('move-down')],['Promote heading', () => editorCommand('promote')],['Demote heading', () => editorCommand('demote')]])],
   ];
-  showActionMenu(anchor, 'Heading actions', actions);
+  showActionMenu(anchor, 'Heading actions', actions.map(([label, execute, section]) =>
+    [label, () => { selectHeading?.(); return execute(); }, section]));
 }
 function showActionMenu(anchor, title, actions) {
   const menu = document.createElement('dialog'); menu.className = 'heading-actions-menu'; menu.setAttribute('aria-label', title);
@@ -2147,7 +2155,7 @@ listen('calendar-reading', 'click', () => {
   toggle.focus({preventScroll:true});
 });
 function updateCalendarOverflow() {
-  const grid = $('calendar-grid'), hint = document.querySelector('.calendar-scroll-hint');
+  const grid = $('calendar-grid');
   const reveal = $('calendar').dataset.revealDay;
   if (reveal && grid.clientWidth) {
     const day = grid.querySelector(calendarMode === 'week' ? `.time-day[data-time-date="${reveal}"]` : `.calendar-cell[data-drop-date="${reveal}"]`);
@@ -2157,9 +2165,6 @@ function updateCalendarOverflow() {
     }
     delete $('calendar').dataset.revealDay;
   }
-  const touch = matchMedia('(pointer: coarse)').matches && ['day', 'week'].includes(calendarMode);
-  hint.textContent = touch ? 'Swipe to scroll · Touch and hold to drag' : '';
-  hint.hidden = !touch;
 }
 new ResizeObserver(() => requestAnimationFrame(updateCalendarOverflow)).observe($('calendar-grid'));
 $('line-numbers').value = localStorage.getItem('orbitalnote-line-numbers') || 'off';
@@ -2169,7 +2174,7 @@ $('initial-fold-state').value = localStorage.getItem('orbitalnote-initial-fold-s
 listen('initial-fold-state', 'change', () => localStorage.setItem('orbitalnote-initial-fold-state', $('initial-fold-state').value));
 listen('line-numbers', 'change', () => { localStorage.setItem('orbitalnote-line-numbers', $('line-numbers').value); for (const t of [...tabs.values(), ...duplicateViews.values()]) t.surface?.querySelector('[data-ui="source"]')?.setLineNumbers($('line-numbers').value); });
 $('monospace-mode').checked = localStorage.getItem('orbitalnote-monospace') === 'true';
-for (const [id, fallback] of [['preview-indent', true], ['hide-footer', false], ['touch-heading-hold', false]]) {
+for (const [id, fallback] of [['preview-indent', true], ['preview-indent-guides', false], ['hide-footer', false], ['touch-heading-hold', false]]) {
   const input = $(id), key = 'orbitalnote-' + id;
   input.checked = localStorage.getItem(key) === null ? fallback : localStorage.getItem(key) === 'true';
   const apply = () => document.documentElement.setAttribute('data-' + id, String(input.checked));
@@ -2219,7 +2224,6 @@ const applyMonospace = () => document.documentElement.classList.toggle('monospac
 applyMonospace();
 listen('monospace-mode', 'change', () => { localStorage.setItem('orbitalnote-monospace', String($('monospace-mode').checked)); applyMonospace(); });
 listen('capture', 'click', () => capture()); listen('calendar-capture', 'click', () => capture());
-listen('calendar-daily-note', 'click', openDailyNote);
 listen('agenda-query', 'input', renderAgenda); listen('kind-filter', 'change', renderAgenda);
 listen('calendar-prev', 'click', () => shiftCalendar(-1)); listen('calendar-next', 'click', () => shiftCalendar(1)); listen('calendar-today', 'click', () => { calendarDate = new Date(); $('calendar').dataset.revealDay = today(); renderCalendar(); });
 function shiftAgendaDay(delta) {

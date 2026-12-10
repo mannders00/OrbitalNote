@@ -26,8 +26,8 @@ try {
   const childStart = text.indexOf('** Child');
   await editor.evaluate((el, start) => el.setHeadingFolds([start]), childStart);
   await toggle();
-  assert.equal(await preview.getByRole('button', { name: 'Expand heading: Child', exact: true }).count(), 1);
-  await preview.getByRole('button', { name: 'Collapse heading: Parent', exact: true }).click();
+  assert.equal(await preview.locator('.preview-title-disclosure[aria-label="Expand heading: Child"]').count(), 1);
+  await preview.getByRole('button', { name: 'Collapse heading: Parent', exact: true }).press('Enter');
   await toggle();
   assert.deepEqual(await folds(), [0, childStart]);
   await editor.evaluate(el => el.foldHeading('unfold'));
@@ -84,31 +84,86 @@ try {
 
   await editor.evaluate((el, childStart) => { el.setHeadingFolds([childStart]); el.replaceText('* Added\n\n', 0, 0); }, childStart);
   await toggle();
-  await page.waitForFunction(start => document.querySelector(`[data-source-heading="${start}"] .preview-heading-fold`)?.getAttribute('aria-expanded') === 'false', childStart + '* Added\n\n'.length);
+  await page.waitForFunction(start => document.querySelector(`[data-source-heading="${start}"] .preview-title-disclosure`)?.getAttribute('aria-expanded') === 'false', childStart + '* Added\n\n'.length);
   await toggle(); assert.deepEqual(await folds(), [childStart + '* Added\n\n'.length]);
   console.log('PASS source edits before folded headings and asynchronous preview refresh');
-  const metadataText = '* Parent\n:PROPERTIES:\n:ID: parent-id\n:END:\n:LOGBOOK:\nCLOCK: [2026-10-01 Thu 09:00]--[2026-10-01 Thu 09:30] => 0:30\n:END:\nParent text.\n';
-  await editor.evaluate((el, text) => { el.replaceText(text, 0, el.value.length); el.setMetadataFolds(el.metadataRanges().map(range => range.start)); el.jumpTo(0); }, metadataText);
+  const metadataText = '#+TITLE: Example\n* Parent\nSCHEDULED: <2026-10-01 Thu>\nCLOSED: [2026-10-02 Fri]\n:PROPERTIES:\n:ID: parent-id\n:END:\n** Child\nSCHEDULED: <2026-10-03 Sat>\n:PROPERTIES:\n:CUSTOM_KEY: child-value\n:END:\nParent text.\n* Meeting\n<2026-10-04 Sun 10:00-11:00>\n';
+  await editor.evaluate((el, text) => { el.replaceText(text, 0, el.value.length); el.jumpTo(text.indexOf('Parent text.')); }, metadataText);
   await page.setViewportSize({ width: 1300, height: 900 }); await settle();
-  assert.equal((await editor.evaluate(el => el.getMetadataFolds())).length, 2);
-  await editor.getByRole('button', { name: 'Expand properties', exact: true }).last().click();
-  assert.equal((await editor.evaluate(el => el.getMetadataFolds())).length, 1);
+  assert.equal(await editor.locator('.org-planning-line').count(), 3);
+  assert.equal(await editor.getByText('Custom key', { exact: true }).count(), 1);
+  assert.equal(await editor.locator('.cm-line.org-heading.org-h2').count(), 1, 'A heading directly after :END: keeps its formatting');
+  await editor.evaluate(el => { el.focus(); el.jumpTo(el.value.indexOf('parent-id')); });
+  await settle();
+  const visibleText = await editor.innerText();
+  assert.ok(visibleText.includes(':ID: parent-id'));
+  for (const literal of ['#+TITLE:', ':CUSTOM_KEY:', 'SCHEDULED:', 'CLOSED:']) assert.ok(!visibleText.includes(literal));
+  await editor.evaluate(el => el.jumpTo(el.value.indexOf('2026-10-03')));
+  assert.equal((await editor.innerText()).match(/SCHEDULED:/g)?.length, 1);
+  await editor.getByRole('button', { name: 'Edit scheduled task' }).getByText('<2026-10-01 Thu>', { exact: true }).click();
+  assert.equal(await page.locator('#task-kind-scheduled').isChecked(), true);
+  assert.equal(await page.locator('#modal-body [name="title"]').inputValue(), 'Parent');
+  await page.keyboard.press('Escape');
+  await editor.getByRole('button', { name: 'Edit event task' }).getByText('<2026-10-04 Sun 10:00-11:00>').click();
+  await page.locator('dialog[open] #task-kind-event').waitFor({ state: 'attached' });
+  assert.equal(await page.locator('#task-kind-event').isChecked(), true);
+  assert.equal(await page.locator('#modal-body [name="title"]').inputValue(), 'Meeting');
+  await page.keyboard.press('Escape');
+  await editor.evaluate(el => el.jumpTo(el.value.indexOf('Parent text.')));
+  assert.equal(await editor.locator('.org-planning-line').count(), 3);
   await toggle();
-  const properties = preview.locator('details').filter({ has: page.locator('summary', { hasText: 'Properties' }) });
-  await properties.waitFor();
-  assert.equal(await properties.evaluate(el => el.open), true);
-  await properties.locator('summary').click();
+  await preview.getByRole('button', { name: 'Edit ID: parent-id' }).waitFor();
+  assert.equal(await preview.getByText('Properties', { exact: true }).count(), 0);
+  assert.equal(await preview.locator('.preview-planning').count(), 3);
   await toggle();
-  assert.equal((await editor.evaluate(el => el.getMetadataFolds())).length, 2);
-  await editor.getByRole('button', { name: 'Expand properties', exact: true }).last().click();
-  await editor.getByRole('button', { name: 'Collapse properties', exact: true }).click();
-  assert.equal((await editor.evaluate(el => el.getMetadataFolds())).length, 2);
   assert.equal(await editor.evaluate(el => el.value), metadataText);
-  console.log('PASS source metadata controls and bidirectional Properties state');
+  console.log('PASS raw metadata on cursor entry, compact planning and inline properties');
+  const spacedHeadings = '*** TODO [#A] test \n\n** Requirements';
+  await editor.evaluate((el, text) => el.replaceText(text, 0, el.value.length), spacedHeadings);
+  await settle();
+  const lines = editor.locator('.cm-line'), first = await lines.first().boundingBox(), last = await lines.last().boundingBox();
+  for (const y of [first.y + first.height + 1, last.y - 1]) {
+    await page.mouse.click(first.x + first.width / 2, y);
+    assert.equal(await editor.evaluate(el => el.selectionStart), spacedHeadings.indexOf('\n') + 1);
+  }
+  console.log('PASS blank-line click between headings');
+  const checklist = '- [ ] hi\n  + [X] hi\n    1. [-] hi\n';
+  await editor.evaluate((el, text) => { el.replaceText(text, 0, el.value.length); el.jumpTo(text.length); }, checklist);
+  let start = 0;
+  for (const [index, text] of checklist.trimEnd().split('\n').entries()) {
+    const line = editor.locator('.cm-line').nth(index);
+    assert.equal(await line.evaluate(el => parseFloat(getComputedStyle(el).marginInlineStart)), 0);
+    if (text.startsWith(' ')) {
+      const ratio = await line.locator('.org-list-indent').evaluate(indent => {
+        const width = indent.getBoundingClientRect().width;
+        const whitespace = indent.dataset.indent;
+        indent.dataset.indent = '';
+        const original = indent.getBoundingClientRect().width;
+        indent.dataset.indent = whitespace;
+        return width / original;
+      });
+      assert.ok(Math.abs(ratio - 2) < 0.05);
+    }
+    const point = await line.evaluate(line => {
+      const range = document.createRange(), node = line.lastChild;
+      range.setStart(node, node.textContent.indexOf('hi')); range.setEnd(node, node.textContent.indexOf('hi') + 1);
+      const r = range.getBoundingClientRect();
+      return { x: r.right - 1, y: r.top + r.height / 2 };
+    });
+    await page.mouse.click(point.x, point.y);
+    assert.equal(await editor.evaluate(el => el.selectionStart), start + text.indexOf('hi') + 1);
+    await editor.evaluate((el, at) => el.jumpTo(at), start + text.indexOf('[') + 1);
+    assert.ok((await line.innerText()).includes(text.trimStart().split(' hi')[0]));
+    assert.ok(await editor.evaluate(el => { const rect = el.caretRect(); return rect.bottom > rect.top; }));
+    start += text.length + 1;
+  }
+  await editor.locator('.source-checkbox').first().click();
+  await page.waitForFunction(() => document.querySelector('[data-ui="source"]').value.startsWith('- [X] hi'));
+  console.log('PASS checklist label clicks, visible source markers and checkbox toggles');
   const largeText = Array.from({ length: 400 }, (_, i) => `* Heading ${i}\nBody ${i}\n** Child ${i}\nChild body\n`).join('');
   await editor.evaluate((el, text) => el.replaceText(text, 0, el.value.length), largeText);
   await toggle();
-  await page.waitForFunction(() => document.querySelectorAll('.ui-preview .preview-heading-fold').length === 800);
+  await page.waitForFunction(() => document.querySelectorAll('.ui-preview .preview-title-disclosure').length === 800);
   await editor.evaluate(el => {
     const original = el.setHeadingFolds;
     el.foldBatchCalls = 0;

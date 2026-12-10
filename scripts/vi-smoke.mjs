@@ -146,7 +146,7 @@ try {
   console.log('PASS record, replay, repeat-last macro, counted macro replay');
 
   await setup('* Parent\nBody\n** Child\nChild body\n* Other\nOther body\n');
-  await keys('zc'); assert.ok(await note.locator('.cm-foldPlaceholder').first().isVisible());
+  await keys('zc'); assert.ok(await note.locator('.editor-heading-fold[aria-expanded="false"]').first().isVisible());
   await keys('zo'); assert.equal(await note.locator('.cm-foldPlaceholder').count(), 0);
   await keys('zM'); assert.ok(await note.locator('.cm-foldPlaceholder').count() > 0);
   await keys('zR'); assert.equal(await note.locator('.cm-foldPlaceholder').count(), 0);

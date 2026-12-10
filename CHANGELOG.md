@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 1.0.0-beta.18 — 2026-12-10
+
+- Fold headings with a dedicated chevron. On touch devices, tap a preview title to reveal its actions without folding it.
+- Edit Scheduled, Deadline, and Event entries by clicking the label or date. Entering metadata reveals only the current line.
+- Improve checklist caret placement, blank-line clicks between headings, and indentation for nested lists.
+- Preserve the exact reading position when switching from preview to edit and back.
+
 ## 1.0.0-beta.17 — 2026-12-03
 
 - Fold headings from their titles in preview, or from the stars or a Cmd/Ctrl-click on the title in formatted source.
