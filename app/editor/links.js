@@ -28,7 +28,7 @@ export function collapsedLinks(styles) {
   };
   return StateField.define({
     create: build,
-    update: (value, tr) => tr.docChanged || tr.selection || tr.startState.field(styles) !== tr.state.field(styles) ? build(tr.state) : value,
+    update: (value, tr) => tr.docChanged || tr.selection || tr.startState.field(styles, false) !== tr.state.field(styles) ? build(tr.state) : value,
     provide: field => EditorView.decorations.from(field),
   });
 }

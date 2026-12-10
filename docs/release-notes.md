@@ -1,8 +1,13 @@
-# OrbitalNote 1.0.0-beta.18
+# OrbitalNote 1.0.0-beta.19
 
 This is a prerelease of OrbitalNote 1.0.
 
 ## New in this beta
+
+- On touch screens, tap a heading row to show its actions button and tap again to hide it. The chevron folds without a lingering highlight. On headings with nothing to fold, the actions button takes the chevron’s place.
+- Raw Org source shows heading bodies, nested lists, and drawers in full. Fold commands are disabled there. Switch back to the formatted editor or preview to use your folds again.
+
+## Included from beta.18
 
 - Use the chevron to fold or expand a heading. Plain clicks on titles and stars no longer fold. On touch devices and in narrow panes the controls sit on the right, so placing the caret does not shift the title. Tap a preview title on touch to reveal its actions.
 - Click the label or date of a Scheduled, Deadline, or Event entry to edit its task. Moving the caret into a metadata line reveals that line’s source while other headings stay formatted.

@@ -16,11 +16,12 @@ export function createDocumentView(surface, editor) {
     // Task states, links, and heading controls retain their own actions.
     if (event.target.closest('button, a, input, [role="button"]')) return;
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !window.getSelection()?.isCollapsed) return;
-    const heading = event.target.closest('.preview-heading-title')?.closest('[data-source-heading]');
+    const heading = event.target.closest('[data-source-heading]');
+    const revealHeading = heading && !heading.classList.contains('heading-controls-visible');
     const item = event.target.closest('.preview-list-label');
     const revealItem = item && !item.classList.contains('heading-controls-visible');
     preview.querySelectorAll('.heading-controls-visible').forEach(el => el.classList.remove('heading-controls-visible'));
-    if (heading) heading.classList.add('heading-controls-visible');
+    if (revealHeading) heading.classList.add('heading-controls-visible');
     else if (revealItem) item.classList.add('heading-controls-visible');
   });
   for (const event of ['wheel', 'touchstart', 'pointerdown', 'keydown']) preview.addEventListener(event, cancel, { passive: true });

@@ -481,7 +481,7 @@ main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: colu
   .ui-preview :is(h1,h2,h3,h4,h5,h6):hover .heading-menu-button { opacity: 1; pointer-events: auto; }
 }
 @media (hover: none) {
-  .org-heading-current :is(.heading-menu-button, .editor-heading-fold),
+  .org-heading.heading-controls-visible .heading-menu-button,
   .ui-preview .heading-controls-visible > .heading-gutter-anchor > .heading-menu-button { opacity: 1; pointer-events: auto; }
 }
 .editor-heading-fold[aria-expanded="true"] svg { transform: rotate(90deg); }
@@ -489,8 +489,10 @@ main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: colu
 .heading-gutter-anchor, .editor-heading-control.heading-gutter-anchor { position: relative; display: inline-block; width: 0; height: 1em; }
 .heading-gutter-anchor > .editor-heading-fold { left: -46px; right: auto; width: 26px; }
 /* A focused control keeps the entire group revealed, including after folding. */
-.org-heading:focus-within :is(.heading-menu-button, .editor-heading-fold),
-.ui-preview :is(h1,h2,h3,h4,h5,h6):focus-within .heading-menu-button { opacity: 1; pointer-events: auto; }
+@media (hover: hover) {
+  .org-heading:focus-within :is(.heading-menu-button, .editor-heading-fold),
+  .ui-preview :is(h1,h2,h3,h4,h5,h6):focus-within .heading-menu-button { opacity: 1; pointer-events: auto; }
+}
 .editor-keyboard-input .org-heading .heading-menu-button:not(:focus-visible) { opacity: 0; pointer-events: none; }
 .task-hover { position: relative; display: inline; }
 .task-hover-edit { position: absolute; bottom: calc(100% - 2px); left: 0; z-index: 10; white-space: nowrap; padding: 5px 10px; font: 12px/1.5 -apple-system, sans-serif; box-shadow: 0 4px 16px var(--shadow); visibility: hidden; }
@@ -1258,9 +1260,20 @@ dialog::backdrop { background: #0006; }
 .source-pane .org-heading .heading-gutter-anchor > .heading-menu-button {
   right: calc(var(--heading-controls-edge, 0px) + var(--heading-target));
 }
+.source-pane .org-heading:not(:has(.editor-heading-fold)) .heading-menu-button,
+.preview-section > :not(:has(.preview-title-disclosure)) > .heading-gutter-anchor > .heading-menu-button {
+  right: var(--heading-controls-edge, 0px);
+}
 .org-heading .editor-heading-fold[aria-expanded="false"] { opacity: 1; pointer-events: auto; }
 @media (hover: none) {
   .org-heading .heading-gutter-anchor > .editor-heading-fold { opacity: 1; pointer-events: auto; }
+  :is(.org-heading, .preview-section) :is(.editor-heading-fold, .preview-title-disclosure) {
+    background: transparent; box-shadow: none; -webkit-tap-highlight-color: transparent;
+  }
+  :is(.editor-heading-fold, .preview-title-disclosure) svg { transition: transform .12s; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.editor-heading-fold, .preview-title-disclosure) svg { transition: none; }
 }
 @container (min-width: 601px) {
   @media (hover: hover) {

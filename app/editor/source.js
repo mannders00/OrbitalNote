@@ -500,7 +500,7 @@ function visibleStyle(state) {
 const orgStyle = StateField.define({
   create: visibleStyle,
   update(value, tr) {
-    if (tr.startState.field(formattedStyle) === tr.state.field(formattedStyle)) {
+    if (tr.startState.field(formattedStyle, false) === tr.state.field(formattedStyle)) {
       const before = activeSourceRange(tr.startState), after = activeSourceRange(tr.state);
       if (before?.from === after?.from && before?.to === after?.to) return value;
     }
@@ -515,6 +515,26 @@ const atomicFieldLabels = EditorView.atomicRanges.of(view => {
   return labelRanges.get(styles);
 });
 const listRangeCache = new WeakMap();
+const revealHeadingMenu = StateEffect.define();
+const revealedHeading = StateField.define({
+  create: () => null,
+  update(pos, tr) {
+    const toggle = tr.effects.find(effect => effect.is(revealHeadingMenu));
+    if (toggle) return toggle.value === pos ? null : toggle.value;
+    if (pos == null) return null;
+    pos = tr.changes.mapPos(pos);
+    return tr.state.doc.lineAt(tr.state.selection.main.head).from === pos ? pos : null;
+  },
+  provide: field => EditorView.decorations.compute([field], state => {
+    const pos = state.field(field);
+    return pos == null ? Decoration.none : Decoration.set([Decoration.line({ class: 'heading-controls-visible' }).range(pos)]);
+  }),
+});
+// Retain the formatted folds as data only while the raw document is editable.
+const suspendedFolds = StateField.define({
+  create: () => Decoration.none,
+  update: (ranges, tr) => ranges.map(tr.changes),
+});
 function currentHeadingDecoration(state) {
   const line = state.doc.lineAt(state.selection.main.head);
   const className = /^\*+\s/.test(line.text) ? 'org-heading-current' : /^\s*(?:[-+]|\d+[.)])\s/.test(line.text) ? 'org-list-current' : '';
@@ -586,7 +606,6 @@ export function createEditor(host, getLinkNotes = () => ({ files: [] })) {
     }
   }
   const numbers = new Compartment(), vi = new Compartment(), presentation = new Compartment();
-  const liveStyles = [formattedStyle, orgStyle, collapsedLinks(orgStyle), atomicFieldLabels];
   let rawSource = false;
   let foldPress;
   const foldStar = '.org-marker[data-fold-star]';
@@ -596,10 +615,8 @@ export function createEditor(host, getLinkNotes = () => ({ files: [] })) {
     return heading && foldHeading(view, heading, undefined, recursive);
   }
   let viAdapter;
-  const extensions = [editorFocused.init(() => host.contains(document.activeElement)), EditorView.domEventObservers({ focus: syncEditorFocus, blur: syncEditorFocus }),
-    vi.of([]), history(), drawSelection(), EditorView.lineWrapping, headerDivider, jumpHighlight, currentHeading, noteSearch, headingFocus, noteLinkCompletion(getLinkNotes),
-    EditorView.scrollMargins.of(view => view.state.selection.main.head >= view.state.doc.line(view.state.doc.lines).from ? { bottom: view.scrollDOM.clientHeight / 2 } : {}),
-    numbers.of([]), EditorView.atomicRanges.of(view => foldedRanges(view.state)), skipFoldedSelection,
+  const liveStyles = [formattedStyle, orgStyle, collapsedLinks(orgStyle), atomicFieldLabels, headerDivider, currentHeading, revealedHeading,
+    EditorView.atomicRanges.of(view => foldedRanges(view.state)), skipFoldedSelection,
     codeFolding({ preparePlaceholder: (state, range) => metadataLabel(state, range.from),
       placeholderDOM(view, onclick, label) {
       const placeholder = document.createElement('span'); placeholder.className = 'cm-foldPlaceholder' + (label ? ' editor-metadata-placeholder' : '');
@@ -622,6 +639,11 @@ export function createEditor(host, getLinkNotes = () => ({ files: [] })) {
       return placeholder;
     } }),
     foldService.of((state, from) => [...headingRanges(state.doc.toString()), ...listRanges(state.doc.toString()), ...metadataRanges(state.doc.toString())].find(h => h.start === from && h.to > h.from) || null),
+  ];
+  const extensions = [editorFocused.init(() => host.contains(document.activeElement)), EditorView.domEventObservers({ focus: syncEditorFocus, blur: syncEditorFocus }),
+    vi.of([]), history(), drawSelection(), EditorView.lineWrapping, jumpHighlight, noteSearch, headingFocus, noteLinkCompletion(getLinkNotes),
+    EditorView.scrollMargins.of(view => view.state.selection.main.head >= view.state.doc.line(view.state.doc.lines).from ? { bottom: view.scrollDOM.clientHeight / 2 } : {}),
+    numbers.of([]),
     presentation.of(liveStyles),
     EditorView.domEventHandlers({ pointerdown(event) {
       const target = primaryModifier(event) && !event.altKey && !event.shiftKey && event.target.closest(`${foldStar}, .source-fold-title`);
@@ -648,7 +670,16 @@ export function createEditor(host, getLinkNotes = () => ({ files: [] })) {
       if (marker && pressed?.target === marker && primaryModifier(event) && !event.altKey && !event.shiftKey) return toggleHeading(view, marker, true);
       const title = event.target.closest('.source-fold-title');
       if (title && pressed?.target === title && primaryModifier(event) && !event.shiftKey && !event.altKey) return toggleHeading(view, title, false);
-      const task = event.target.closest('[data-task-line]'); if (!task) return false;
+      const task = event.target.closest('[data-task-line]');
+      if (!task) {
+        if (!rawSource && matchMedia('(hover: none)').matches &&
+            !event.target.closest('button, a, [role="button"], .org-link')) {
+          const line = event.target.closest('.org-heading');
+          const pos = line ? view.state.doc.lineAt(view.posAtDOM(line)).from : null;
+          view.dispatch({ effects: revealHeadingMenu.of(pos) });
+        }
+        return false;
+      }
       event.preventDefault(); view.contentDOM.dispatchEvent(new CustomEvent('task-toggle', { bubbles: true, detail: { line: Number(task.dataset.taskLine) } })); return true;
     }, keydown(event, view) {
       const task = event.target.closest('[data-task-line]'); if (!task || !['Enter', ' '].includes(event.key)) return false;
@@ -699,9 +730,24 @@ export function createEditor(host, getLinkNotes = () => ({ files: [] })) {
     return table;
   };
   editor.setRawSource = enabled => {
-    rawSource = enabled;
-    view.dispatch({ effects: presentation.reconfigure(enabled ? [] : liveStyles) });
-    if (enabled) editor.setMetadataFolds([]);
+    rawSource = !!enabled;
+    const saved = view.state.field(suspendedFolds, false);
+    if (rawSource === !!saved) return;
+    if (rawSource) {
+      const folds = foldedRanges(view.state);
+      view.dispatch({ effects: presentation.reconfigure(suspendedFolds.init(() => folds)) });
+    } else {
+      const effects = [presentation.reconfigure(liveStyles)];
+      if (saved.size) {
+        const text = editor.value, selection = view.state.selection.main;
+        const valid = new Map([...headingRanges(text), ...listRanges(text), ...metadataRanges(text)].map(r => [r.from, r.to]));
+        for (let it = saved.iter(); it.value; it.next()) {
+          if (valid.get(it.from) === it.to && !(selection.to > it.from && selection.from <= it.to))
+            effects.push(foldEffect.of({ from: it.from, to: it.to }));
+        }
+      }
+      view.dispatch({ effects });
+    }
     host.classList.toggle('raw-source', enabled);
   };
   editor.linkAtCursor = () => linkAt(view.state)?.target;
@@ -776,6 +822,7 @@ export function createEditor(host, getLinkNotes = () => ({ files: [] })) {
     return ranges.sort((a, b) => a.from - b.from || a.to - b.to);
   };
   editor.setFoldRanges = ranges => {
+    if (rawSource) return;
     // RangeSet.between visits nested layers separately, not in source order.
     // CodeMirror's batch fold effects require ranges sorted by their start.
     ranges = [...ranges].sort((a, b) => a.from - b.from || a.to - b.to);
@@ -786,6 +833,7 @@ export function createEditor(host, getLinkNotes = () => ({ files: [] })) {
   };
   editor.listRanges = () => listRanges(editor.value).map(h => ({ ...h, folded: isFolded(view.state, h.from) }));
   editor.foldAt = (start, collapse, recursive = false) => {
+    if (rawSource) return false;
     const item = [...headingRanges(editor.value), ...listRanges(editor.value)].find(h => h.start === start);
     if (item) return foldHeading(view, item, collapse, recursive);
     return false;
@@ -794,12 +842,14 @@ export function createEditor(host, getLinkNotes = () => ({ files: [] })) {
   editor.metadataRanges = () => metadataRanges(editor.value).map(range => ({ ...range, folded: isFolded(view.state, range.from) }));
   editor.getMetadataFolds = () => editor.metadataRanges().filter(range => range.folded).map(range => range.start);
   editor.setMetadataFolds = starts => {
+    if (rawSource) return;
     const selected = new Set(starts), ranges = metadataRanges(editor.value), effects = [];
     for (const range of ranges) effects.push((selected.has(range.start) ? foldEffect : unfoldEffect).of(range));
     const parent = ranges.find(range => selected.has(range.start) && range.from < view.state.selection.main.head && range.to >= view.state.selection.main.head);
     view.dispatch({ effects, ...(parent ? { selection: { anchor: parent.start } } : {}) });
   };
   editor.setHeadingFolds = starts => {
+    if (rawSource) return;
     const selected = new Set(starts), headings = headingRanges(editor.value), effects = [];
     const headingEnds = new Set(headings.map(h => h.from));
     foldedRanges(view.state).between(0, view.state.doc.length, (from, to) => { if (headingEnds.has(from)) effects.push(unfoldEffect.of({ from, to })); });
@@ -836,6 +886,7 @@ export function createEditor(host, getLinkNotes = () => ({ files: [] })) {
     });
   };
   editor.foldHeading = action => {
+    if (rawSource) return false;
     if (action === 'unfold-all') return unfoldAll(view);
     const headings = headingRanges(view.state.doc.toString()).filter(h => h.to > h.from);
     if (action === 'fold-all') {

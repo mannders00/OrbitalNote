@@ -976,6 +976,7 @@ function setMode(next) {
   if (workspace.folderRole === 'viewer') next = 'preview';
   next = next === 'preview' ? 'preview' : 'edit';
   const anchor = next !== t.mode ? t.documentView.capture(t.mode) : null;
+  source.setRawSource(next === 'edit' && !!t.rawSource);
   mode = t.mode = next === 'preview' ? 'preview' : 'edit'; updateMode(t);
   if (mode === 'edit') source.refresh();
   if (mode === 'preview') { setPreview(t, t.html); hydrateImages(t); if (dirty(t)) updatePreview(active).catch(fail); }
@@ -1272,7 +1273,8 @@ function changePresentation() {
 function showFileMenu(path, anchor, documentActions = false) {
   const fold = async action => { if (active !== path || view !== 'document') await openNote(path); headingFoldCommand(action); };
   const duplicate = async edge => { if (!tabs.has(path)) await openNote(path); duplicateDocument(path, edge); };
-  showActionMenu(anchor, 'File actions', [...(documentActions ? [[current()?.rawSource ? 'Use formatted editor' : 'Show Org source', changePresentation], ['Fold all', () => fold('fold-all')], ['Unfold all', () => fold('unfold-all')], ['Open in new tab', () => duplicate()], ['Split right', () => duplicate('right')], ['Split down', () => duplicate('bottom')]] : []), ['File metadata…', async () => { if (active !== path || view !== 'document') await openNote(path); await fileMetadata(); }], ['Rename or move…', () => fileAction(path, 'rename')], ['Save a copy…', () => fileAction(path, 'copy')], ['Delete file…', () => fileAction(path, 'delete')]]);
+  const folding = current()?.rawSource && mode === 'edit' ? [] : [['Fold all', () => fold('fold-all')], ['Unfold all', () => fold('unfold-all')]];
+  showActionMenu(anchor, 'File actions', [...(documentActions ? [[current()?.rawSource ? 'Use formatted editor' : 'Show Org source', changePresentation], ...folding, ['Open in new tab', () => duplicate()], ['Split right', () => duplicate('right')], ['Split down', () => duplicate('bottom')]] : []), ['File metadata…', async () => { if (active !== path || view !== 'document') await openNote(path); await fileMetadata(); }], ['Rename or move…', () => fileAction(path, 'rename')], ['Save a copy…', () => fileAction(path, 'copy')], ['Delete file…', () => fileAction(path, 'delete')]]);
 }
 async function fileAction(path, action) {
   const t = tabs.get(path), id = workspace.id;
@@ -1908,6 +1910,7 @@ function showActionMenu(anchor, title, actions) {
 function headingFoldCommand(action) {
   const t = current();
   if (!t) { notify('Open a note to fold its headings.'); return; }
+  if (t.mode === 'edit' && t.rawSource) { notify('Switch to the formatted editor to fold headings.'); return; }
   if (t.mode === 'preview') {
     const headings = [...t.surface.querySelectorAll('[data-source-heading]')].filter(h => h.updateFold);
     if (action.endsWith('-all')) {

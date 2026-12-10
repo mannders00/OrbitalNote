@@ -160,6 +160,27 @@ try {
   await editor.locator('.source-checkbox').first().click();
   await page.waitForFunction(() => document.querySelector('[data-ui="source"]').value.startsWith('- [X] hi'));
   console.log('PASS checklist label clicks, visible source markers and checkbox toggles');
+  const rawText = '* Parent\n- outer\n  - inner\n:LOGBOOK:\nentry\n:END:\n** Child\ninside child\n* End';
+  await editor.evaluate((el, text) => { el.replaceText(text, 0, el.value.length); el.jumpTo(0); el.foldHeading('fold-all'); }, rawText);
+  const savedFolds = await editor.evaluate(el => el.getFoldRanges());
+  const presentation = async label => {
+    await note.locator('[data-ui="file-actions"]').click();
+    await page.getByRole('button', { name: label, exact: true }).click();
+    await settle();
+  };
+  await presentation('Show Org source');
+  assert.equal(await editor.locator('.cm-foldPlaceholder,.editor-heading-fold,.editor-header-divider').count(), 0);
+  assert.match(await editor.innerText(), /inside child/);
+  assert.equal(await editor.evaluate(el => el.foldHeading('fold-all')), false);
+  await editor.evaluate(el => el.replaceText('Intro\n', 0, 0));
+  await toggle();
+  assert.equal(await preview.locator('.preview-title-disclosure').first().getAttribute('aria-expanded'), 'false');
+  await toggle();
+  assert.equal(await editor.locator('.cm-foldPlaceholder').count(), 0);
+  await presentation('Use formatted editor');
+  assert.deepEqual(await editor.evaluate(el => el.getFoldRanges()), savedFolds.map(r => ({ from: r.from + 6, to: r.to + 6 })));
+  assert.equal(await editor.evaluate(el => el.value), 'Intro\n' + rawText);
+  console.log('PASS raw source, mapped folds and preview/formatted round trips');
   const largeText = Array.from({ length: 400 }, (_, i) => `* Heading ${i}\nBody ${i}\n** Child ${i}\nChild body\n`).join('');
   await editor.evaluate((el, text) => el.replaceText(text, 0, el.value.length), largeText);
   await toggle();

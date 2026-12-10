@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 1.0.0-beta.19 — 2026-12-10
+
+- On touch screens, tap a heading row to show or hide its actions. Headings without a chevron use that space for the menu. Folding rotates the chevron without leaving a touch highlight.
+- Raw Org source now shows unfolded text and disables folding. Switching back restores applicable folds after edits and keeps the current selection visible.
+
 ## 1.0.0-beta.18 — 2026-12-10
 
 - Fold headings with a dedicated chevron. On touch devices, tap a preview title to reveal its actions without folding it.
