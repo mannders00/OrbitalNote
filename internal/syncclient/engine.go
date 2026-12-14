@@ -41,6 +41,15 @@ type Engine struct {
 	Used, Quota  int64
 	folder       string
 	state        checkpoint
+	Role         string
+	volatile     bool
+}
+
+// NewBrowserEngine has no filesystem. Its plaintext replica and checkpoint are
+// scoped to the unlocked tab; native sync always uses a durable journal.
+func NewBrowserEngine(api *API, keys *Keys, ws *workspace.Service) *Engine {
+	return &Engine{API: api, Keys: keys, Workspace: ws, WorkspaceKey: ws.Status().Key,
+		volatile: true, state: checkpoint{Records: map[string]Record{}}}
 }
 
 func NewEngine(api *API, keys *Keys, ws *workspace.Service, journal string) (*Engine, error) {
@@ -73,6 +82,9 @@ func openEngine(api *API, keys *Keys, folder, identity string, ws *workspace.Ser
 	return e, nil
 }
 func (e *Engine) save() error {
+	if e.volatile {
+		return nil
+	}
 	if err := os.MkdirAll(filepath.Dir(e.Journal), 0700); err != nil {
 		return err
 	}
@@ -177,7 +189,7 @@ func (e *Engine) Tick(ctx context.Context) error {
 	var uploadBlocked error
 	if err = e.sendPending(ctx); err != nil {
 		var apiErr *APIError
-		if errors.As(err, &apiErr) && (apiErr.Status == 402 || apiErr.Status == 413) {
+		if errors.As(err, &apiErr) && (apiErr.Status == 402 || apiErr.Status == 403 || apiErr.Status == 413) {
 			// Keep the outbox durable, but allow paid/quota-blocked clients to
 			// retrieve their already-stored data and reconcile incoming changes.
 			uploadBlocked = err
@@ -193,6 +205,7 @@ func (e *Engine) Tick(ctx context.Context) error {
 		return errors.New("server returned a different workspace")
 	}
 	e.Used, e.Quota = remote.Used, remote.Quota
+	e.Role = remote.Role
 	heads := map[string]Head{}
 	for _, h := range remote.Heads {
 		if h.Seq <= 0 || h.File == "" {
@@ -273,15 +286,15 @@ func (e *Engine) Tick(ctx context.Context) error {
 	if uploadBlocked != nil {
 		return uploadBlocked
 	}
-	s, err = e.snapshot()
+	// Checking cached revisions after a full scan avoids parsing/rendering every
+	// unchanged Org document again on every tick (especially costly in WASM).
+	local, err := e.Workspace.NoteRevisions(s.ID)
 	if err != nil {
 		return err
 	}
 	paths := map[string]bool{}
-	for _, f := range s.Files {
-		if !f.Directory {
-			paths[f.Path] = true
-		}
+	for p := range local {
+		paths[p] = true
 	}
 	for _, r := range e.state.Records {
 		paths[r.Path] = true
@@ -295,14 +308,20 @@ func (e *Engine) Tick(ctx context.Context) error {
 		if !validPath(p) {
 			return fmt.Errorf("unsupported sync path: %s", p)
 		}
+		id := e.Keys.FileID(p)
+		base := e.state.Records[id]
+		if local[p] == base.Hash {
+			continue
+		}
+		if e.Role == "viewer" {
+			return errors.New("read only; local edits have not been uploaded")
+		}
 		data, hash, err := e.read(s.ID, p)
 		if err != nil {
 			return err
 		}
-		id := e.Keys.FileID(p)
-		base := e.state.Records[id]
-		if hash == base.Hash {
-			continue
+		if hash != local[p] {
+			return workspace.ErrConflict
 		}
 		cipher, err := e.Keys.Encrypt(Document{Path: p, Source: data, Deleted: hash == ""})
 		if err != nil {

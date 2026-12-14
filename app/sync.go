@@ -15,6 +15,7 @@ import (
 )
 
 const hostedSyncURL = "https://sync.orbitalnote.org"
+const workspacesURL = hostedSyncURL + "/workspaces"
 
 // Credentials always travel to their saved origin, never a newly selected server.
 func savedSyncAPI(credentials syncCredentials) (*syncclient.API, error) {
@@ -22,11 +23,20 @@ func savedSyncAPI(credentials syncCredentials) (*syncclient.API, error) {
 }
 
 type syncCredentials struct {
-	Server, Token, Recovery string
-	Folder                  string
-	Ready                   bool
+	Server, Token, Recovery          string
+	MemberAccess                     string
+	Folder                           string
+	Ready                            bool
+	Workspace, WorkspaceID, Envelope string
+	Initialized, Confirmed           bool
 }
 type syncStatus struct {
+	Workspace   string `json:"workspace"`
+	WorkspaceID string `json:"workspaceId"`
+	Invited     bool   `json:"invited"`
+	Initialized bool   `json:"initialized"`
+	NeedsBackup bool   `json:"needsBackup"`
+	HasRecovery bool   `json:"hasRecovery"`
 	Folder      bool   `json:"folder"`
 	Server      string `json:"server"`
 	SignedIn    bool   `json:"signedIn"`
@@ -52,11 +62,25 @@ type syncManager struct {
 	loadedKey   string
 	ctx         context.Context
 	cancel      context.CancelFunc
+	tickMu      sync.Mutex
+	tickCtx     context.Context
+	cancelTick  context.CancelFunc
 }
 
 func newSyncManager(ws *workspace.Service) *syncManager {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &syncManager{ws: ws, ctx: ctx, cancel: cancel, status: syncStatus{Message: "Sync is not connected."}}
+	tickCtx, cancelTick := context.WithCancel(ctx)
+	return &syncManager{ws: ws, ctx: ctx, cancel: cancel, tickCtx: tickCtx, cancelTick: cancelTick, status: syncStatus{Message: "Sync is not connected."}}
+}
+
+// Interrupt network I/O before waiting for the old workspace's checkpoint.
+// New ticks cannot pick up the replacement context until we own the sync lock.
+func (m *syncManager) lockWorkspaceChange() {
+	m.tickMu.Lock()
+	defer m.tickMu.Unlock()
+	m.cancelTick()
+	m.mu.Lock()
+	m.tickCtx, m.cancelTick = context.WithCancel(m.ctx)
 }
 func (m *syncManager) message(text string) {
 	m.statusMu.Lock()
@@ -81,7 +105,7 @@ func (m *syncManager) store() error {
 		return errors.New("open a workspace first")
 	}
 	if key != m.ws.Status().Key {
-		return errors.New("workspace changed while configuring Sync; retry in the current folder")
+		return errors.New("workspace changed while configuring sync; retry in the current folder")
 	}
 	marker := filepath.Join(dir, key+".enabled")
 	if m.credentials.Folder != "" && m.credentials.Token == "" {
@@ -125,14 +149,19 @@ func (m *syncManager) connectEngine() error {
 		m.statusMu.Unlock()
 		return nil
 	}
-	if m.credentials.Recovery == "" || !m.credentials.Ready {
+	if !m.credentials.Ready || m.needsBackup() {
 		return nil
 	}
 	api, err := savedSyncAPI(m.credentials)
 	if err != nil {
 		return err
 	}
-	keys, err := syncclient.ParseRecovery(m.credentials.Recovery)
+	var keys *syncclient.Keys
+	if m.credentials.Envelope != "" {
+		keys, err = syncclient.ParseMemberAccess(m.credentials.MemberAccess)
+	} else {
+		keys, err = syncclient.ParseRecovery(m.credentials.Recovery)
+	}
 	if err != nil {
 		return err
 	}
@@ -150,6 +179,23 @@ func (m *syncManager) connectEngine() error {
 	m.status.Connected = true
 	m.statusMu.Unlock()
 	return nil
+}
+func (m *syncManager) needsBackup() bool {
+	c := m.credentials
+	return c.WorkspaceID != "" && c.Envelope == "" && c.Ready && !c.Confirmed
+}
+func (m *syncManager) updateAccount() {
+	m.statusMu.Lock()
+	defer m.statusMu.Unlock()
+	c := m.credentials
+	m.status.Server, m.status.Workspace, m.status.WorkspaceID = c.Server, c.Workspace, c.WorkspaceID
+	m.status.Invited, m.status.Initialized, m.status.NeedsBackup = c.Envelope != "", c.Initialized, m.needsBackup()
+	m.status.HasRecovery = c.Ready && c.Recovery != "" && !m.status.Invited
+	m.status.SignedIn = c.Token != "" || c.Folder != ""
+	m.status.Folder = c.Folder != ""
+	if m.status.NeedsBackup {
+		m.status.Message = "Save the recovery key to start syncing."
+	}
 }
 func (m *syncManager) load() error {
 	key := m.ws.Status().Key
@@ -193,11 +239,7 @@ func (m *syncManager) load() error {
 		m.credentials = syncCredentials{Server: conn.Server, Folder: conn.Folder}
 	}
 	m.loadedKey = key
-	m.statusMu.Lock()
-	m.status.Server = m.credentials.Server
-	m.status.SignedIn = m.credentials.Token != "" || m.credentials.Folder != ""
-	m.status.Folder = m.credentials.Folder != ""
-	m.statusMu.Unlock()
+	m.updateAccount()
 	// A damaged sync checkpoint must not prevent exporting the recovery key.
 	return m.connectEngine()
 }
@@ -209,27 +251,40 @@ func (m *syncManager) run() {
 		case <-m.ctx.Done():
 			return
 		case <-ticker.C:
-			if !syncForeground() {
-				continue
-			}
-			m.mu.Lock()
-			err := m.load()
-			if err == nil && m.engine != nil {
-				err = m.engine.Tick(m.ctx)
-				if err == nil {
-					m.statusMu.Lock()
-					m.status.LastSuccess = time.Now().Format(time.RFC3339)
-					m.status.Used = m.engine.Used
-					m.status.Quota = m.engine.Quota
-					m.status.Message = "Up to date"
-					m.statusMu.Unlock()
-				}
-			}
-			if err != nil {
-				m.message(err.Error())
-			}
-			m.mu.Unlock()
+		case <-workspace.Changes(m.ws):
 		}
+		if syncForeground() {
+			m.tick()
+		}
+	}
+}
+
+func (m *syncManager) tick() {
+	m.tickMu.Lock()
+	ctx := m.tickCtx
+	m.tickMu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if ctx.Err() != nil {
+		return
+	}
+	err := m.load()
+	if err == nil && m.engine != nil {
+		err = m.engine.Tick(ctx)
+		if err == nil {
+			m.statusMu.Lock()
+			m.status.LastSuccess = time.Now().Format(time.RFC3339)
+			m.status.Used = m.engine.Used
+			m.status.Quota = m.engine.Quota
+			m.status.Message = "Up to date"
+			if m.engine.Role == "viewer" {
+				m.status.Message = "Read only · local edits stay on this device."
+			}
+			m.statusMu.Unlock()
+		}
+	}
+	if err != nil && ctx.Err() == nil {
+		m.message(err.Error())
 	}
 }
 func (h *Host) SyncStatus() syncStatus {
@@ -238,7 +293,7 @@ func (h *Host) SyncStatus() syncStatus {
 	return h.sync.status
 }
 func (h *Host) SyncStart() (syncLogin, error) {
-	return h.SyncStartServer(hostedSyncURL)
+	return h.SyncStartServer(workspacesURL)
 }
 
 func (h *Host) SyncFolder(origin, key string) error {
@@ -278,10 +333,10 @@ func (h *Host) SyncStartServer(origin string) (syncLogin, error) {
 		return syncLogin{}, err
 	}
 	if m.credentials.Folder != "" || m.credentials.Token != "" {
-		return syncLogin{}, errors.New("disconnect the current Sync workspace before changing accounts")
+		return syncLogin{}, errors.New("disconnect the current workspace before changing accounts")
 	}
 	if m.ws.Status().Key == "" {
-		return syncLogin{}, errors.New("open a notebook before signing in to Sync")
+		return syncLogin{}, errors.New("open a notebook before signing in to OrbitalNote Workspaces")
 	}
 	m.pending = nil
 	api, err := syncclient.NewAPI(origin, "")
@@ -309,7 +364,10 @@ func (h *Host) SyncFinish() error {
 		return errors.New("start sign-in first")
 	}
 	var result struct {
-		Approved bool `json:"approved"`
+		Approved               bool   `json:"approved"`
+		WorkspaceID            string `json:"workspace_id"`
+		Workspace, Envelope    string
+		Initialized, Confirmed bool
 	}
 	if err := m.pending.Request(m.ctx, "POST", "/api/device/poll", map[string]string{"token": m.pending.Token}, &result); err != nil {
 		return err
@@ -317,16 +375,15 @@ func (h *Host) SyncFinish() error {
 	if !result.Approved {
 		return errors.New("approve the device code on the website first")
 	}
-	m.credentials = syncCredentials{Server: m.pending.URL, Token: m.pending.Token}
+	m.credentials = syncCredentials{Server: m.pending.URL, Token: m.pending.Token, Workspace: result.Workspace,
+		WorkspaceID: result.WorkspaceID, Envelope: result.Envelope, Initialized: result.Initialized, Confirmed: result.Confirmed}
 	if err := m.store(); err != nil {
+		m.credentials = syncCredentials{}
 		return err
 	}
 	m.pending = nil
-	m.statusMu.Lock()
-	m.status.Server = m.credentials.Server
-	m.status.SignedIn = true
-	m.status.Message = "Signed in. Create an encrypted workspace or enter its recovery key."
-	m.statusMu.Unlock()
+	m.updateAccount()
+	m.message("Signed in. Connect this folder to start syncing.")
 	return nil
 }
 func (h *Host) SyncCreate() (string, error) {
@@ -336,11 +393,11 @@ func (h *Host) SyncCreate() (string, error) {
 	if err := m.load(); err != nil {
 		return "", err
 	}
-	if m.credentials.Token == "" {
+	if m.credentials.Token == "" || m.credentials.Envelope != "" {
 		return "", errors.New("sign in first")
 	}
 	if m.engine != nil {
-		return "", errors.New("a Sync workspace is already connected")
+		return "", errors.New("a workspace is already connected")
 	}
 	api, err := savedSyncAPI(m.credentials)
 	if err != nil {
@@ -363,7 +420,11 @@ func (h *Host) SyncCreate() (string, error) {
 	}
 	if existing.ID != "" {
 		if existing.ID != keys.Vault {
-			return "", errors.New("this account already has a workspace; enter its recovery key")
+			// Another device may have initialized the vault since approval.
+			// Reveal the join field without requiring a second device login.
+			m.credentials.Initialized = true
+			m.updateAccount()
+			return "", errors.New("this workspace is already encrypted; enter the recovery key from the first device")
 		}
 		if err = keys.Verify(existing.Check); err != nil {
 			return "", err
@@ -379,14 +440,45 @@ func (h *Host) SyncCreate() (string, error) {
 		}
 	}
 	m.credentials.Ready = true
+	m.credentials.Initialized = true
 	if err = m.store(); err != nil {
 		return "", err
+	}
+	m.updateAccount()
+	if m.needsBackup() {
+		return keys.Recovery(), nil
 	}
 	if err = m.connectEngine(); err != nil {
 		return "", err
 	}
 	m.message("Connected. Save the recovery key before adding another device.")
 	return keys.Recovery(), nil
+}
+func (h *Host) SyncConfirmBackup() error {
+	m := h.sync
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.load(); err != nil {
+		return err
+	}
+	if !m.needsBackup() {
+		return errors.New("no backup awaiting confirmation")
+	}
+	api, err := savedSyncAPI(m.credentials)
+	if err != nil {
+		return err
+	}
+	if err = api.Request(m.ctx, "POST", "/api/device/confirm", struct{}{}, nil); err != nil {
+		return err
+	}
+	m.credentials.Confirmed = true
+	if err = m.store(); err != nil {
+		m.credentials.Confirmed = false
+		return err
+	}
+	m.updateAccount()
+	m.message("Backup confirmed. Connecting…")
+	return m.connectEngine()
 }
 func (h *Host) SyncConnect(recovery string) error {
 	m := h.sync
@@ -401,7 +493,13 @@ func (h *Host) SyncConnect(recovery string) error {
 	if m.engine != nil {
 		return errors.New("disconnect before connecting another encrypted workspace")
 	}
-	keys, err := syncclient.ParseRecovery(recovery)
+	var keys *syncclient.Keys
+	var err error
+	if m.credentials.Envelope != "" {
+		keys, err = syncclient.OpenInvitation(recovery, m.credentials.WorkspaceID, m.credentials.Envelope)
+	} else {
+		keys, err = syncclient.ParseRecovery(recovery)
+	}
 	if err != nil {
 		return err
 	}
@@ -419,10 +517,19 @@ func (h *Host) SyncConnect(recovery string) error {
 	if err = keys.Verify(v.Check); err != nil {
 		return err
 	}
-	m.credentials.Recovery = keys.Recovery()
+	if m.credentials.Envelope != "" {
+		m.credentials.MemberAccess = keys.MemberAccess()
+	} else {
+		m.credentials.Recovery = keys.Recovery()
+	}
 	m.credentials.Ready = true
+	m.credentials.Initialized = true
 	if err = m.store(); err != nil {
 		return err
+	}
+	m.updateAccount()
+	if m.needsBackup() {
+		return nil
 	}
 	if err = m.connectEngine(); err != nil {
 		return err
@@ -437,14 +544,14 @@ func (h *Host) SyncRecovery() (string, error) {
 	if err := m.load(); err != nil {
 		return "", err
 	}
-	if m.credentials.Recovery == "" {
+	if m.credentials.Recovery == "" || m.credentials.Envelope != "" {
 		return "", errors.New("no encryption key on this device")
 	}
 	return m.credentials.Recovery, nil
 }
 func (h *Host) SyncDisconnect() error {
 	m := h.sync
-	m.mu.Lock()
+	m.lockWorkspaceChange()
 	defer m.mu.Unlock()
 	key := m.ws.Status().Key
 	dir, err := syncDirectory()

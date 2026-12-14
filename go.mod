@@ -7,6 +7,7 @@ require (
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/niklasfasching/go-org v1.9.1
+	github.com/pmezard/go-difflib v1.0.0
 	github.com/wailsapp/wails/v3 v3.0.0-beta.25
 	github.com/zalando/go-keyring v0.2.8
 	golang.org/x/net v0.56.0

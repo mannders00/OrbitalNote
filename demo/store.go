@@ -16,17 +16,21 @@ const MaxBytes = 4 << 20
 const MaxEntries = 128
 
 type Store struct {
-	mu    sync.Mutex
-	files map[string][]byte
-	dirs  map[string]bool
+	mu                   sync.Mutex
+	files                map[string][]byte
+	dirs                 map[string]bool
+	maxBytes, maxEntries int
 }
 
-func NewStore() *Store { return &Store{files: map[string][]byte{}, dirs: map[string]bool{}} }
+func NewStore() *Store { return NewMemoryStore(MaxBytes, MaxEntries) }
+func NewMemoryStore(maxBytes, maxEntries int) *Store {
+	return &Store{files: map[string][]byte{}, dirs: map[string]bool{}, maxBytes: maxBytes, maxEntries: maxEntries}
+}
 func valid(p string) bool {
 	if p == workspace.SettingsFile {
 		return true
 	}
-	if !fs.ValidPath(p) || p == "." || len(p) > 240 || strings.ContainsAny(p, "\\\x00") {
+	if !fs.ValidPath(p) || p == "." || len(p) > 1024 || strings.ContainsAny(p, "\\:\x00\r\n") {
 		return false
 	}
 	for _, part := range strings.Split(p, "/") {
@@ -78,8 +82,8 @@ func (s *Store) Write(p string, b []byte, rev string) (string, error) {
 	if exists && workspace.Revision(old) != rev || !exists && rev != "" {
 		return "", workspace.ErrConflict
 	}
-	if !exists && len(s.files)+len(s.dirs) >= MaxEntries {
-		return "", errors.New("demo limit: 128 files and folders; reset to start again")
+	if !exists && len(s.files)+len(s.dirs) >= s.maxEntries {
+		return "", errors.New("browser file limit reached")
 	}
 	size := len(b)
 	for key, data := range s.files {
@@ -87,8 +91,8 @@ func (s *Store) Write(p string, b []byte, rev string) (string, error) {
 			size += len(data)
 		}
 	}
-	if size > MaxBytes {
-		return "", errors.New("demo limit: 4 MiB; reset to start again")
+	if size > s.maxBytes || len(b) > workspace.MaxFileSize {
+		return "", errors.New("browser storage limit reached")
 	}
 	s.files[p] = append([]byte{}, b...)
 	return workspace.Revision(b), nil
@@ -105,8 +109,8 @@ func (s *Store) Mkdir(p string) error {
 	if !s.parent(p) {
 		return fs.ErrNotExist
 	}
-	if len(s.files)+len(s.dirs) >= MaxEntries {
-		return errors.New("demo file limit reached")
+	if len(s.files)+len(s.dirs) >= s.maxEntries {
+		return errors.New("browser file limit reached")
 	}
 	s.dirs[p] = true
 	return nil

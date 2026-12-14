@@ -41,6 +41,6 @@ Contributions are made under GPL-3.0-only. Third-party code must have compatible
 licensing and retain its notices. No CLA or copyright assignment is required.
 
 The public repository contains the desktop and mobile clients. The marketing
-site, billing, and hosted Sync service are maintained separately. Sync is not
+site, billing, and OrbitalNote Workspaces service are maintained separately. Sync is not
 required to build or use the app. Android APK previews are available; iOS builds
 currently target the Simulator.

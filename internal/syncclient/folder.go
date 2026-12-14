@@ -19,6 +19,7 @@ type FolderRequest struct {
 }
 type FolderManifest struct {
 	Folder string
+	Role   string `json:",omitempty"`
 	Files  map[string]string
 }
 type FolderContent struct {
@@ -55,6 +56,7 @@ func (e *Engine) tickFolder(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	e.Role = remote.Role
 	paths := map[string]bool{}
 	for p := range local {
 		paths[p] = true
@@ -77,6 +79,10 @@ func (e *Engine) tickFolder(ctx context.Context) error {
 		base := e.state.Records[p].Hash
 		l, r := local[p], remote.Files[p]
 		if l == r && l == base {
+			continue
+		}
+		// Keep a viewer's independent local edits private, including deletions.
+		if e.Role == "viewer" && l != base && l != r {
 			continue
 		}
 		next, err := e.reconcileFolderFile(ctx, s.ID, p, base, l, r)

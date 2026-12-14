@@ -105,7 +105,8 @@ The app works offline and does not need your Mac or a USB connection.
 
 Notes survive closing the app and installing an updated APK.
 Uninstalling the app or clearing its storage deletes this notebook.
-Linking an existing Android folder is not implemented in this preview.
+Use Open workspace → Link a device folder to edit existing Org files.
+To sync this folder, open Settings → OrbitalNote Workspaces.
 
 * TODO Try editing and saving a note
 Use the Save button after making changes, then close and reopen the app.

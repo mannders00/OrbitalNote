@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-beta.20 — 2026-12-13
+
+- Connect a different local folder to each OrbitalNote Workspaces vault. Approve a device in your browser, confirm the recovery key, or join with an editor invitation.
+- Sync to a trusted folder daemon by URL, with a personal key when required. Native saves now wake sync immediately, and Settings shows the last successful check.
+- Keep local Org paths out of browser link destinations and update read-only controls when a member’s role changes.
 
 ## 1.0.0-beta.19 — 2026-12-10
 
@@ -132,7 +136,7 @@
 - Publish the first 1.0 beta with native desktop and Android downloads.
 - Fix focused-root ellipsis clicks to expand the clicked fold rather than a
   hidden preceding fold; make reading-view fold ellipses interactive.
-- Put Sync first in Settings, use shared searchable dropdowns, and move keyboard
+- Put OrbitalNote Workspaces first in Settings, use shared searchable dropdowns, and move keyboard
   shortcuts to the bottom.
 - Add a disposable WebAssembly demo using the real frontend and Go engine.
 
@@ -239,9 +243,9 @@
 
 ## 0.1.0-preview.23 — 2026-10-18
 
-- Add a self-hosted server URL selector to Sync settings, retaining hosted Sync
+- Add a self-hosted server URL selector to workspace settings, retaining the hosted service
   as the default and keeping credentials tied to their saved server origin.
-- Pair this client with the separately licensed OrbitalNote Sync daemon
+- Pair this client with the separately licensed OrbitalNote Workspaces daemon
   0.1.0-preview.1: SQLite metadata, local encrypted storage, and no subscription
   requirement for self-hosted accounts.
 - Verify native macOS sign-in, Keychain persistence, bidirectional sync, restart,
@@ -253,7 +257,7 @@
 - Link Android workspaces through the system folder picker, retain access across
   restarts, edit original files, and reconcile external changes while foregrounded
   and on resume. Keep the private notebook available alongside linked folders.
-- Integrate linked folders with optional encrypted Sync, pausing on provider
+- Integrate linked folders with optional encrypted sync, pausing on provider
   errors, and retain exportable recovery copies for interrupted provider writes.
 - Move shared settings to the hidden root file `.orbitalnote.org`, migrating
   existing `OrbitalNote-settings.org` with revision-checked copy/removal.
@@ -541,7 +545,7 @@ See [interaction update](docs/interaction-update.md) for validation and scope.
 
 ### Scope
 Rich rendering preserves Org source. Local image files are supported, but
-attachment Sync, full LaTeX compilation, Babel execution, and physical iPhone
+attachment sync, full LaTeX compilation, Babel execution, and physical iPhone
 distribution remain outside this preview. Saved views/themes are device-local.
 
 See [release notes](docs/release-notes.md) for downloads and platform details.

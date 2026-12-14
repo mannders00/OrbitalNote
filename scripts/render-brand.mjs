@@ -22,15 +22,16 @@ function macIcon(mark, material) {
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 640 }, deviceScaleFactor: 1 });
    const mark = await readFile('app/ui/mark.svg', 'utf8');
-  if (!bannerOnly && !appOnly) {
-  await copyFile('app/ui/mark.svg', 'web/assets/mark.svg');
-  const account = await readFile('server/website.go', 'utf8');
-  const inlineMark = mark.trim().replace('<svg ', '<svg aria-hidden="true" width="32" height="32" ');
-  await writeFile('server/website.go', account.replace(/<svg[^>]*>[\s\S]*?<\/svg>OrbitalNote/, inlineMark + 'OrbitalNote'));
-  }
   if (!appOnly) {
+  const { siteMark } = await import('./apply-site-mark.mjs');
+  const account = await readFile('server/website.go', 'utf8');
+  const inlineMark = siteMark.replace('<svg ', '<svg aria-hidden="true" width="32" height="32" ');
+  const favicon = (await readFile('web/assets/favicon-dark.png')).toString('base64');
+  await writeFile('server/website.go', account
+    .replace(/<svg[^>]*>[\s\S]*?<\/svg>OrbitalNote/, inlineMark + 'OrbitalNote')
+    .replace(/<\/title>(?:<link rel="icon"[^>]*>)?<style>/, `</title><link rel="icon" href="data:image/png;base64,${favicon}"><style>`));
   const image = (await readFile('web/assets/engineer-desktop.png')).toString('base64');
-  const html = (await readFile('scripts/brand-banner.html', 'utf8')).replace('BRAND_MARK', mark).replace('SCREENSHOT', 'data:image/png;base64,' + image);
+  const html = (await readFile('scripts/brand-banner.html', 'utf8')).replace('BRAND_MARK', siteMark).replace('SCREENSHOT', 'data:image/png;base64,' + image);
   await page.setContent(html);
   await page.locator('img').evaluate(img => img.decode());
   await mkdir('docs/assets', { recursive: true });

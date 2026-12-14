@@ -1,4 +1,4 @@
-import { call, chooseWorkspace, native, onClose, onCloseTab, quit, openExternal, centerWindowControls, setNativeTheme, zoomNative } from './api.js';
+import { call, chooseWorkspace, recentWorkspaces, native, onClose, onCloseTab, quit, openExternal, centerWindowControls, setNativeTheme, zoomNative } from './api.js';
 import { propertyLabel } from './property-label.js';
 import { createShortcuts } from './shortcuts.js';
 import { setupRibbon } from './ribbon.js';
@@ -24,7 +24,7 @@ import { timeGrid, bindCalendarGestures, formatTime, formatTimeRange, calendarEv
 import { patchHTML } from './dom.js';
 import { reconcileOutline } from './outline.js';
 import { mountSelectPickers } from './select-picker.js';
-import { taskTitleHTML } from './task-links.js';
+import { noteFragment, taskTitleHTML } from './task-links.js';
 import { primaryModifier } from './platform.js';
 import { localNeighbors, localGraphHTML } from './local-graph.js';
 import { setupSyncSettings } from './sync.js';
@@ -84,7 +84,7 @@ function duplicateDocument(path = active, edge, restored) {
   const original = current()?.surface.dataset.path === path ? current() : tabs.get(path);
   if (!original) return;
   const id = restored?.id || 'copy:' + (crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join(''));
-  const t = { viewID: id, mode: restored?.mode || original.mode, position: original.surface.querySelector('[data-ui="source"]').selectionStart, scroll: original.surface.querySelector('[data-ui="source"]').scrollTop };
+  const t = { viewID: id, mode: workspace.folderRole === 'viewer' ? 'preview' : restored?.mode || original.mode, position: original.surface.querySelector('[data-ui="source"]').selectionStart, scroll: original.surface.querySelector('[data-ui="source"]').scrollTop };
   const filePath = path;
   Object.defineProperty(t, 'path', { get: () => t.surface?.dataset.path || filePath });
   for (const key of ['source', 'raw', 'buffer', 'saved', 'eol', 'revision', 'html', 'headings', 'links', 'outlineSource', 'properties', 'metadata', 'conflict', 'saving', 'saveError']) {
@@ -391,7 +391,7 @@ function createDocumentSurface(path, t) {
   editor.addEventListener('follow-link', focused(e => followNoteLink(e.detail.target, surface.dataset.path)));
   find('preview').addEventListener('click', focused(async e => {
     const a = e.target.closest('a'); if (!a) return; e.preventDefault();
-    const href = a.getAttribute('href') || '';
+    const href = a.dataset.noteLink ?? a.getAttribute('href') ?? '';
     if (href.startsWith('#')) {
       const target = find('preview').querySelector(`[id="${CSS.escape(href.slice(1))}"]`);
       if (target) {
@@ -483,11 +483,27 @@ async function openWorkspace() {
   if (movingFile) return;
   if ([...tabs.values()].some(t => dirty(t) || t.saving)) {
     if (native && window.OrbitalNoteAndroid) { await chooseWorkspace(true); await refresh(); return; }
-    notify('Wait for your edits to save, or close your edited tabs before switching workspaces.'); return;
+    // An occupied native desktop window keeps its buffers when the chooser
+    // launches another folder. In-place switches still require clean tabs.
+    if (!native || !workspace.id) {
+      notify('Wait for your edits to save, or close your edited tabs before switching workspaces.'); return;
+    }
   }
   let next;
-  if (workspace.folderRole) { window.location.assign('/access'); return; }
-  if (native) next = await chooseWorkspace();
+  if (workspace.folderRole) {
+    if (window.dispatchEvent(new Event('workspace:access', {cancelable: true}))) window.location.assign('/access');
+    return;
+  }
+  if (native) {
+    const folders = await recentWorkspaces();
+    let folder = '';
+    if (folders.length > 1) {
+      const data = await dialog('Switch workspace', `<label>Workspace<select name="folder"><option value="">Choose another folder…</option>${folders.map((p, i) => `<option value="${i}">${esc(p)}</option>`).join('')}</select></label><p>Each folder has its own sync connection.</p>`, 'Open');
+      if (!data) return;
+      folder = folders[data.get('folder')] || '';
+    }
+    next = await chooseWorkspace(false, folder);
+  }
   else { const path = await askText('Open workspace', 'Absolute path to an existing folder', '', 'Open folder'); if (!path) return; next = await call('Open', { path }); }
   if (!next?.id || next.id === workspace.id) return;
   actionHistory = createActionHistory(); agendaRepeatUndo.clear();
@@ -501,6 +517,7 @@ async function refreshData() {
   const [data, tagData] = await Promise.all([call('Calendar', { id }), call('Tags', { id })]); if (id !== workspace.id) return; baseEntries = data; occurrenceRange = ''; updateOccurrences(); tags = tagData;
   $('workspace-name').textContent = workspace.name;
   if (workspace.folderRole) {
+    document.title = `${workspace.name} · OrbitalNote Workspaces`;
     $('settings-open').textContent = 'Workspace access…';
     document.body.dataset.folderRole = workspace.folderRole;
     $('open-workspace').title = 'Workspace access';
@@ -517,15 +534,19 @@ async function refresh() {
     const next = await call('Status');
     if (next.id !== workspace.id) return; // Workspace changes are coordinated by openWorkspace.
     if (next.version === workspace.version && next.folderRole === workspace.folderRole) return;
-    const becameViewer = workspace.folderRole !== 'viewer' && next.folderRole === 'viewer';
+    const roleChanged = workspace.folderRole !== next.folderRole;
     workspace = next;
-    if (becameViewer) {
+    if (roleChanged) {
+      $('calendar-grid').renderedHTML = null;
       for (const t of [...tabs.values(), ...duplicateViews.values()]) {
         // Keep an already-dirty buffer available to copy after a downgrade.
-        clearTimeout(t.saveTimer);
-        if (t.surface && !dirty(t)) { t.mode = 'preview'; renderDocument(t); }
+        if (next.folderRole === 'viewer') {
+          clearTimeout(t.saveTimer);
+          if (!dirty(t)) t.mode = 'preview';
+        }
+        if (t.surface) renderDocument(t);
       }
-      if (current()?.surface && !dirty(current())) setMode('preview');
+      if (next.folderRole === 'viewer' && current()?.surface && !dirty(current())) setMode('preview');
     }
     if (next.warnings.length) notify(next.warnings.join('\n'));
     await refreshData();
@@ -741,12 +762,13 @@ function setPreview(t, html) {
   const preview = t.surface.querySelector('[data-ui="preview"]'), prefix = t.surface.dataset.previewPrefix;
   const preparedSource = (t.outlineSource ?? t.source).replace(/\r\n?/g, '\n');
   const header = noteHeader(t);
-  if (preview.renderedHTML === html && preview.renderedHeader === header && preview.preparedSource === preparedSource) return;
+  if (preview.renderedHTML === html && preview.renderedHeader === header && preview.preparedSource === preparedSource && preview.renderedRole === workspace.folderRole) return;
+  preview.renderedRole = workspace.folderRole;
   preview.renderedHeader = header;
   preview.preparedSource = preparedSource;
   const scroll = preview.scrollTop;
   preview.renderedHTML = html;
-  preview.innerHTML = html;
+  preview.replaceChildren(noteFragment(html));
   // Planning is supporting document metadata, rather than body prose. Only
   // decorate standalone planning paragraphs; mixed content stays untouched.
   for (const paragraph of preview.querySelectorAll('p')) {
@@ -848,7 +870,7 @@ function setPreview(t, html) {
   // Org headings use document-local IDs. Namespace them when several notes
   // share a window, including their in-document links.
   for (const el of preview.querySelectorAll('[id]')) el.id = prefix + el.id;
-  for (const link of preview.querySelectorAll('a[href^="#"]')) link.setAttribute('href', '#' + prefix + link.getAttribute('href').slice(1));
+  for (const link of preview.querySelectorAll('a[href^="#"]:not([data-note-link])')) link.setAttribute('href', '#' + prefix + link.getAttribute('href').slice(1));
   const previewOutline = new Map(t.headings.map(h => [prefix + h.previewId, h]));
   for (const heading of preview.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
     const title = heading.textContent.trim();
@@ -951,7 +973,7 @@ function setPreview(t, html) {
   }
   if (!t.focusTitle) preview.insertAdjacentHTML('afterbegin', header);
   if (workspace.folderRole === 'viewer') {
-    for (const button of preview.querySelectorAll('[data-note-field], .property-cell')) button.disabled = true;
+    for (const button of preview.querySelectorAll('button:not(.preview-title-disclosure)')) button.disabled = true;
   }
   preview.scrollTop = scroll;
   t.documentView.prepare(preparedSource);
@@ -962,7 +984,7 @@ function updateStatus(t = current()) {
   const displayPath = t.surface.dataset.path.replace(/\.org$/i, ''), titleButton = find('edit-file-title');
   if (titleButton.textContent !== displayPath) titleButton.textContent = displayPath;
   titleButton.disabled = workspace.folderRole === 'viewer';
-  find('save-state').textContent = t.saving ? 'Saving…' : t.conflict ? 'External change · buffer preserved' : t.saveError ? 'Auto-save failed · edits retained' : dirty(t) ? 'Waiting to save…' : 'Saved to disk';
+  find('save-state').textContent = t.saving ? 'Saving…' : t.conflict ? 'External change · buffer preserved' : t.saveError ? 'Auto-save failed · edits retained' : dirty(t) ? 'Waiting to save…' : document.body.dataset.cloudStatus || 'Saved to disk';
   find('save').disabled = !dirty(t) || t.saving || t.conflict;
   find('conflict').hidden = !t.conflict;
   const { line, column } = editor.cursorPosition();
@@ -1188,7 +1210,7 @@ async function askDestination(title, { folder = '', name = '', directory = false
 }
 async function createFile(folder) {
   const id = workspace.id;
-  if (!id) return;
+  if (!id || workspace.folderRole === 'viewer') return;
   const path = await askDestination('New note', { folder: typeof folder === 'string' ? folder : parentFolder(active) }); if (!path || id !== workspace.id) return;
   await saveAction('Create note', id, path, null, ''); workspace = await call('Status'); await refreshData(); await openNote(path);
   current()?.surface.querySelector('[data-ui="source"]').focus();
@@ -1274,6 +1296,9 @@ function showFileMenu(path, anchor, documentActions = false) {
   const fold = async action => { if (active !== path || view !== 'document') await openNote(path); headingFoldCommand(action); };
   const duplicate = async edge => { if (!tabs.has(path)) await openNote(path); duplicateDocument(path, edge); };
   const folding = current()?.rawSource && mode === 'edit' ? [] : [['Fold all', () => fold('fold-all')], ['Unfold all', () => fold('unfold-all')]];
+  if (workspace.folderRole === 'viewer') return showActionMenu(anchor, 'File actions', [
+    ...folding, ['Open in new tab', () => duplicate()], ['Split right', () => duplicate('right')], ['Split down', () => duplicate('bottom')],
+  ]);
   showActionMenu(anchor, 'File actions', [...(documentActions ? [[current()?.rawSource ? 'Use formatted editor' : 'Show Org source', changePresentation], ...folding, ['Open in new tab', () => duplicate()], ['Split right', () => duplicate('right')], ['Split down', () => duplicate('bottom')]] : []), ['File metadata…', async () => { if (active !== path || view !== 'document') await openNote(path); await fileMetadata(); }], ['Rename or move…', () => fileAction(path, 'rename')], ['Save a copy…', () => fileAction(path, 'copy')], ['Delete file…', () => fileAction(path, 'delete')]]);
 }
 async function fileAction(path, action) {
@@ -1293,7 +1318,8 @@ async function fileAction(path, action) {
     if (t) { tabs.delete(path); t.path = to; tabs.set(to, t); if (active === path) active = to; renderTabs(); if (view === 'document') showDocument(); }
   } else {
     const note = t || await call('Read', { id, path });
-    if (!await confirm('Delete note?', `${path} will be permanently removed from disk.`, 'Delete note')) return;
+    const warning = document.body.dataset.cloudStatus ? `Remove ${path} from all connected devices? Earlier revisions stay in history.` : `${path} will be permanently removed from disk.`;
+    if (!await confirm('Delete note?', warning, 'Delete note')) return;
     if (id !== workspace.id || dirty(t) || t?.saving) return;
     await actionHistory.perform('Delete note', async record => {
       checkActionTarget(id, path);
@@ -1521,9 +1547,15 @@ function renderAgenda() {
   // Keep the date sections and use their existing time order to break ties.
   const byPriority = (a, b) => Number(!a.priority) - Number(!b.priority) || (a.priority || '').localeCompare(b.priority || '');
   const priorityRows = items => items.sort(byPriority).map(entryHTML).join('');
-  const html = [...groups].map(([label, items]) => `<section data-key="${esc(label)}" class="agenda-group ${label === 'Overdue' ? 'overdue' : ''}"><h2>${esc(label)} <small>${items.length}</small></h2>${priorityRows(items)}</section>`).join('') || empty('No tasks in this view', entries.length ? 'Try another day or adjust your search and filters.' : 'Create a task to start planning your day.');
+  const viewer = workspace.folderRole === 'viewer';
+  const firstNote = document.body.dataset.cloudStatus && !viewer && !workspace.files.some(f => !f.directory && !isSettingsFile(f.path));
+  const placeholder = firstNote
+    ? `<div class="empty first-note"><strong>${esc(workspace.name)} is ready</strong><p>Notes are encrypted in this tab and saved automatically.</p><button class="primary" data-first-note>Create your first note</button></div>`
+    : empty('No tasks in this view', entries.length ? 'Try another day or adjust your search and filters.' : viewer ? '' : 'Create a task to start planning your day.');
+  const html = [...groups].map(([label, items]) => `<section data-key="${esc(label)}" class="agenda-group ${label === 'Overdue' ? 'overdue' : ''}"><h2>${esc(label)} <small>${items.length}</small></h2>${priorityRows(items)}</section>`).join('') || placeholder;
   const clocks = runningClocks();
   patchHTML($('agenda-list'), (clocks.length ? `<section data-key="clocked" class="agenda-group clocked"><h2>Clocked</h2>${priorityRows(clocks)}</section>` : '') + html);
+  for (const button of $('agenda-list').querySelectorAll('.agenda-complete')) button.disabled = viewer;
   renderClocks();
 }
 function calendarMatches(e) {
@@ -1557,6 +1589,9 @@ function setCalendarGrid(html) {
   const grid = $('calendar-grid');
   if (grid.renderedHTML === html) return;
   patchHTML(grid, html);
+  if (workspace.folderRole === 'viewer') {
+    for (const button of grid.querySelectorAll('button[data-capture]')) button.disabled = true;
+  }
   if (!$('calendar').classList.contains('reading')) return;
   for (const button of grid.querySelectorAll('button')) button.disabled = workspace.folderRole === 'viewer' || !button.matches('.time-slot, .time-day-header');
   for (const target of grid.querySelectorAll('[tabindex], a')) target.tabIndex = -1;
@@ -1916,13 +1951,13 @@ function headingFoldCommand(action) {
     if (action.endsWith('-all')) {
       t.surface.querySelector('[data-ui="source"]').foldHeading(action);
       t.documentView.syncFolds();
-    } else {
+    } else if (!t.documentView.foldSelectedList(action)) {
       const heading = headings.find(h => h.id === t.previewHeading) || headings.find(h => h.getClientRects().length);
       heading?.updateFold(action === 'fold' ? true : action === 'unfold' ? false : !heading.classList.contains('is-folded'));
     }
     return;
   }
-  if (!source.foldHeading(action)) notify('No foldable heading here.');
+  if (!source.foldHeading(action)) notify('No foldable heading or list item here.');
   source.focus();
 }
 const actionDefinitions = [
@@ -1943,6 +1978,9 @@ const actionDefinitions = [
     ['show-whole-file', 'Show whole file', '', () => current().surface.querySelector('.focus-exit').click()],
     ['fold-all', 'Fold all headings', '', () => headingFoldCommand('fold-all')],
     ['unfold-all', 'Unfold all headings', '', () => headingFoldCommand('unfold-all')],
+    ['fold-toggle', 'Toggle heading folding or list item', 'Mod+Alt+L', () => headingFoldCommand('toggle')],
+    ['fold', 'Collapse current heading or list item', '', () => headingFoldCommand('fold')],
+    ['unfold', 'Expand current heading or list item', '', () => headingFoldCommand('unfold')],
   ].map(action => [...action, 'file']),
   ...[
     ['heading-menu', 'Heading actions', () => showHeadingMenu()],
@@ -1956,9 +1994,6 @@ const actionDefinitions = [
     ['heading-focus', 'Focus on heading', focusHeading],
     ['heading-link', 'Copy section link', () => headingAction('copy-link')],
     ['clock-task', 'Clock in / out of heading', clockHeading],
-    ['fold-toggle', 'Toggle heading folding', () => headingFoldCommand('toggle')],
-    ['fold', 'Collapse current heading', () => headingFoldCommand('fold')],
-    ['unfold', 'Expand current heading', () => headingFoldCommand('unfold')],
   ].map(([id,label,execute]) => [id, label, '', execute, 'heading']),
   ['settings', 'Settings', 'Mod+,', () => setView('settings')],
   ['commands', 'Run command', 'Mod+P', () => openPalette('commands')],
@@ -1969,7 +2004,7 @@ const actionDefinitions = [
   ['hide-ribbon', 'Hide app ribbon (toggle)', '', () => { localStorage.setItem('orbitalnote-hide-ribbon', String(localStorage.getItem('orbitalnote-hide-ribbon') !== 'true')); updateSidebars(); }],
   ['right-sidebar', 'Toggle right sidebar', 'Mod+Shift+R', () => toggleSidebar('right')],
   ['open-daily-note', "Journal: Open today's note", '', openDailyNote, 'workspace-edit'],
-  ['new-note', 'New note', 'Mod+N', createFile], ['open-workspace', 'Open workspace', '', openWorkspace], ['save', 'Save note', 'Mod+S', save],
+  ['new-note', 'New note', 'Mod+N', createFile, 'workspace-edit'], ['open-workspace', 'Open workspace', '', openWorkspace], ['save', 'Save note', 'Mod+S', save],
   ['agenda', 'Go to agenda', '', () => setView('agenda')], ['calendar', 'Go to calendar', '', () => setView('calendar')], ['search', 'Search workspace', '', () => setView('search')],
   ...[
     ['heading', 'Create heading', 'Alt+Enter'], ['promote', 'Promote heading', 'Alt+ArrowLeft'], ['demote', 'Demote heading', 'Alt+ArrowRight'],
@@ -2029,7 +2064,13 @@ async function openHeadingPalette() {
   openPalette('headings');
 }
 function openPalette(kind) { paletteKind = kind; $('palette-new-tab-hint').hidden = kind !== 'files'; $('palette-input').value = ''; $('palette-input').placeholder = kind === 'files' ? 'Open a file…' : kind === 'headings' ? 'Jump to heading…' : 'Find a command…'; $('palette').showModal(); $('palette-input').focus(); renderPalette(); }
+const viewerFileCommands = new Set(['file-new-tab', 'split-right', 'split-down', 'show-whole-file', 'note-back', 'note-forward',
+  'fold-all', 'unfold-all', 'fold-toggle', 'fold', 'unfold']);
 function commandAvailable(action, heading) {
+  if (workspace.folderRole === 'viewer') {
+    if (action.scope === 'file' && !viewerFileCommands.has(action.id)) return false;
+    if (action.scope === 'heading' || action.scope === 'editor' || ['save', 'edit', 'find-note', 'replace-note'].includes(action.id)) return false;
+  }
   if (action.scope === 'history' || action.scope === 'workspace-edit') return !!workspace.id && workspace.folderRole !== 'viewer';
   if (action.scope === 'app') return true;
   if (!current()) return false;
@@ -2066,6 +2107,7 @@ document.addEventListener('click', run(async e => {
     return;
   }
   const b = e.target.closest('button, [data-month], [data-open]'); if (!b) return;
+  if (b.hasAttribute('data-first-note')) return createFile('');
   if (b.dataset.ribbonCommand) {
     const action = actionDefinitions.find(action => action.id === b.dataset.ribbonCommand);
     if (!commandAvailable(action, action.scope === 'heading' && source?.focusHeadingRange())) return notify(`${action.label} is unavailable in this view.`);
@@ -2293,7 +2335,7 @@ function fileDropTarget(event) {
   return target;
 }
 $('tree').addEventListener('dragstart', e => {
-  const el = e.target.closest('[data-move-path]'); if (!el || movingFile) { e.preventDefault(); return; }
+  const el = e.target.closest('[data-move-path]'); if (!el || movingFile || workspace.folderRole === 'viewer') { e.preventDefault(); return; }
   draggedFile = { path: el.dataset.movePath, id: workspace.id };
   e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', draggedFile.path);
 });
@@ -2333,6 +2375,7 @@ $('tree').addEventListener('drop', run(async e => {
   } finally { movingFile = false; for (const t of tabs.values()) if (dirty(t) && !t.conflict && !t.saveError) scheduleSave(t); }
 }));
 $('calendar-grid').addEventListener('dragstart', e => {
+  if (workspace.folderRole === 'viewer') { e.preventDefault(); return; }
   const b = e.target.closest('[data-entry]'); if (!b || b.draggable === false) return;
   if (entries[Number(b.dataset.entry)]?.stamp.kind === 'completed') { e.preventDefault(); return; }
   draggedEntry = entries[Number(b.dataset.entry)]; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', draggedEntry.title);

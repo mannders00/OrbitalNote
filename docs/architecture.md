@@ -86,7 +86,7 @@ outside the opened document.
 `internal/workspace/` owns storage, index, search and application services.
 `internal/orgdoc/` owns rendering, source coordinates and semantic metadata.
 `internal/orgdate/` owns civil dates, times and timestamp interpretation.
-`server/` will be an independent module containing optional paid sync.
+`server/` is the independent Go module for encrypted workspace storage.
 Deleting `server/` must not affect client tests, builds or local use.
 
 No account, network, subscription or database is on the local read/write path.
@@ -174,37 +174,28 @@ headings. Calendar editing is a conditional source splice. Ambiguous ranges,
 repeaters or overlapping source spans must stay read-only until semantics are
 defined. Calendar never stores independent events.
 
-## Optional hosted sync (private prototype, not a local prerequisite)
+## OrbitalNote Workspaces
 
-The first slice is now implemented in the independent `server/` module and
-`internal/syncclient/`, with native Settings integration. It uses encrypted
-opaque file identities, S3 ciphertext objects, SQLite metadata, browser device
-authorization, secure client credential storage, and manual test entitlements.
-See [the implemented v1 protocol](sync-protocol.md) and
-[deployment instructions](../server/README.md). Stripe, attachments, shared
-workspaces, cursor notifications, and retention management are future work.
-The paragraphs below describe the longer-term architecture rather than a claim
-that all of those features are implemented.
+Local folders work independently. The trusted folder daemon serves the editor
+and native sync directly from one folder. The original encrypted preview and
+the multi-vault dashboard use separate accounts and device endpoints on
+`sync.orbitalnote.org`. See the [setup guide](https://orbitalnote.org/docs/sync.html).
+The full service checkout includes `docs/sync-protocol.md` and the deployment
+runbook in `dashboard/README.md`.
 
-One independent Go HTTP service, SQLite WAL for accounts/workspaces/revisions,
-S3-compatible storage for content-addressed blobs, Stripe Billing for paid
-entitlements. Server-rendered account/billing pages, minimal JS. No Redis,
-queues, microservices or Kubernetes. SQLite backups and object retention need
-a documented, tested joint restore procedure.
+Django serves the dashboard, manages access and bills each owned hosted vault
+independently through Stripe. A durable SQLite queue handles reconciliation,
+provisioning and mail. Each hosted vault has a socket-activated Go process
+and a private SQLite file for revision metadata and ciphertext. The browser
+editor runs Go in a WebAssembly worker at `sync.orbitalnote.org/workspaces/editor/`. It shares encryption, parsing,
+history and reconciliation code with the installed app.
 
-Protocol: authenticated devices exchange manifests (path, hash, parent revision,
-size, tombstone). Upload blobs first, then commit manifest with compare-and-swap
-against server revision in a SQLite transaction. Retry operations are idempotent.
-Three-way merge only when edits are demonstrably disjoint; otherwise preserve
-both plaintext versions as clearly named conflict files and offer resolution.
-Retain tombstones for offline devices. Renames carry identity where known;
-external delete/create pairs remain valid. Never conflate a billing failure with
-permission to alter local files. Cancellation disables hosted transport only.
-
-Do not run hosted and third-party sync over one folder without explicit user
-choice; both remain optional. Encryption/key management must be decided and
-implemented before hosting real user notes. Do not claim end-to-end encryption
-on the basis of TLS or S3 server-side encryption.
+The encrypted manifest carries opaque file IDs, heads and usage. Clients
+encrypt paths, deletion markers and note contents before uploading. Writes
+compare the expected parent and use idempotent operation IDs. Concurrent edits
+survive as conflict notes; renames synchronize as delete/create. An expired
+subscription prevents uploads while allowing reads and export. Avoid running
+two sync engines over one local folder.
 
 ## Security and release
 
@@ -213,7 +204,7 @@ Sanitize preview; deny remote image fetches by default. External links require
 an allowed scheme and host-mediated opening. Never expose arbitrary absolute
 paths through bindings. Native mode uses in-process assets/bindings. The dev
 HTTP host binds loopback, checks request origin and requires JSON for mutations.
-Credentials eventually live in platform secure storage, not workspaces.
+Native device credentials live in platform secure storage, outside workspaces.
 
 Sync must authenticate/authorize every workspace operation, bound upload sizes,
 verify hashes and Stripe webhook signatures, use expiring sessions and protect

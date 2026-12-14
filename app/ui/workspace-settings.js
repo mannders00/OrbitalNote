@@ -81,7 +81,7 @@ export function setupWorkspaceSettings(root, { workspace, call, colorsChanged })
         try {
           await call('Save', { id: w.id, path: SETTINGS_FILE, source: encodeSettings(current.data), revision: current.revision });
           if (workspace().id !== w.id) return;
-          revision = ''; version = -1; status.textContent = 'Shared settings saved. They travel with this workspace through Sync.'; break;
+          revision = ''; version = -1; status.textContent = 'Shared settings saved. They travel with this workspace through OrbitalNote Workspaces.'; break;
         } catch (error) { if (attempt) throw error; }
       }
     } catch (error) { status.textContent = 'Settings were not shared: ' + error.message; }

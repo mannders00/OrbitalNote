@@ -11,6 +11,15 @@ export function createDocumentView(surface, editor) {
   const preview = surface.querySelector('[data-ui="preview"]');
   let source = '', anchors = [], pending = null, restored = null, sourceReturn = null, mode = 'edit';
   const cancel = () => { pending = null; };
+  let selectedList = null;
+  preview.addEventListener('click', event => {
+    const label = event.target.closest('.preview-list-label');
+    selectedList = label?.querySelector('.preview-list-fold');
+    if (selectedList && primaryModifier(event) && !event.altKey && !event.shiftKey &&
+        !event.target.closest('button, a, input, [role="button"]') && window.getSelection()?.isCollapsed) {
+      selectedList.click();
+    }
+  }, true);
   preview.addEventListener('click', event => {
     if (matchMedia('(hover: hover)').matches) return;
     // Task states, links, and heading controls retain their own actions.
@@ -137,21 +146,8 @@ export function createDocumentView(surface, editor) {
         control.append(button); label.prepend(control);
       }
       button.dataset.listStart = String(item.start);
-      let ellipsis = label.querySelector('.preview-list-ellipsis');
-      if (!ellipsis) {
-        ellipsis = document.createElement('button'); ellipsis.type = 'button'; ellipsis.className = 'preview-list-ellipsis';
-        ellipsis.textContent = '…'; label.append(ellipsis);
-      }
-      ellipsis.setAttribute('aria-label', `Expand list item: ${item.title}`);
-      ellipsis.onclick = event => {
-        event.preventDefault(); event.stopPropagation();
-        label.classList.remove('heading-controls-visible');
-        pending = null; restored = null; sourceReturn = null;
-        editor.foldList(Number(button.dataset.listStart), false, primaryModifier(event)); syncFolds();
-      };
       button.updateFold = collapsed => {
         for (const body of bodies) body.hidden = collapsed;
-        ellipsis.hidden = !collapsed;
         label.classList.toggle('is-folded', collapsed);
         button.setAttribute('aria-expanded', String(!collapsed));
         button.setAttribute('aria-label', `${collapsed ? 'Expand' : 'Collapse'} list item: ${item.title}`);
@@ -203,6 +199,12 @@ export function createDocumentView(surface, editor) {
       else { editor.refresh(); editor.restoreViewport(anchor, () => {
         if (mode === 'edit') sourceReturn = { anchor, scroll: editor.scrollTop, source: editor.value, folds: foldSignature() };
       }); }
+    },
+    foldSelectedList(action) {
+      const button = preview.querySelector('.preview-list-fold:focus') || selectedList;
+      if (!button || !visible(button)) return false;
+      this.fold(Number(button.dataset.listStart), action === 'toggle' ? button.getAttribute('aria-expanded') === 'true' : action === 'fold');
+      return true;
     },
     fold(start, collapsed, recursive = false) {
       pending = null; restored = null; sourceReturn = null;

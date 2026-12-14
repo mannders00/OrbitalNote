@@ -1,8 +1,31 @@
-# Self-hosted OrbitalNote Sync
+# Self-hosted OrbitalNote Workspaces
 
-For the current Raspberry Pi **workspace daemon** (browser editor plus native folder sync), use the [Pi guide](../server/daemon/folder.md). No sync-only companion is required. The instructions below describe the **previous encrypted release** for compatibility. The [workspace roadmap](../server/daemon/workspace-roadmap.md) describes encrypted browser clients and per-workspace hosting.
+## Connect to a trusted folder on a Pi
 
-The Sync daemon is a separate source-available product under the Sustainable Use
+Use one `orbitalnote-daemon` for the browser editor and native folder sync.
+The folder daemon is a separate package from the native client. The full
+checkout includes `server/daemon/build-browser-daemon.sh` and a detailed
+guide in `server/daemon/folder.md`.
+
+1. On the Pi, run `./orbitalnote-daemon -addr 10.7.0.1:9241 ~/Notes` with
+   **your Pi's WireGuard IP**. The host stores ordinary Org files. Restrict
+   access to trusted peers: anyone who can reach this listener can edit.
+2. Open that URL in a browser, or open a local folder in the app and choose
+   **Settings → OrbitalNote Workspaces → Trusted folder daemon**. Enter the
+   full address, e.g. `http://10.7.0.1:9241`, and choose **Connect folder**.
+3. For named members, start with `-require-auth`. Redeem the owner's invitation
+   at `/access`, save the personal key, and create viewer or editor invitations
+   there. Enter your own key when the app requests it.
+
+Each device can edit its own files offline. When the app reconnects, check
+for files named `… (sync conflict …).org` before deleting either version.
+Keep a separate backup of the folder and daemon state.
+
+## Original encrypted server
+
+The following instructions describe the earlier encrypted-only release.
+
+The encrypted daemon is a separate source-available product under the Sustainable Use
 License 1.0. The native client remains GPL-3.0-only. The products communicate over
 HTTP; neither export includes the other's implementation or license.
 
@@ -14,7 +37,7 @@ Download **both** components for self-hosting:
 
 - [OrbitalNote client 0.1.0-preview.25](https://github.com/mannders00/OrbitalNote/releases/tag/v0.1.0-preview.25):
   macOS Apple Silicon/Intel, Windows x64, Linux x64, and Android ARM64.
-- [OrbitalNote Sync daemon 0.1.0-preview.1](https://github.com/mannders00/orbitalnote-sync/releases/tag/v0.1.0-preview.1):
+- [OrbitalNote Workspaces daemon 0.1.0-preview.1](https://github.com/mannders00/orbitalnote-sync/releases/tag/v0.1.0-preview.1):
   Linux amd64/arm64, macOS Apple Silicon/Intel, and Windows x64.
 
 Install the client on each device and run one daemon on the server. Their version
@@ -27,7 +50,7 @@ For daemon installation, invitation setup, HTTPS, and backups, follow the
 
 ## Connect the client
 
-Open **Settings → OrbitalNote Sync**, choose **Self-hosted server**, and enter the
+Open **Settings → OrbitalNote Workspaces**, choose **Self-hosted encrypted server**, and enter the
 HTTPS origin of your daemon, for example `https://sync.example.com`. Register on
 that server using the operator's invitation, sign in from the app, and approve
 the device code in your browser. Create an encrypted workspace on your first
@@ -40,9 +63,9 @@ when switching services. HTTP is allowed only for localhost development.
 
 ## Maintainer workflow
 
-The internal source of truth is `server/`. The daemon uses `-tags daemon`; the
-managed-hosting build uses the default build. Both share the sync protocol,
-authentication, SQLite schema, and encrypted-revision implementation.
+The internal source of truth is `server/`. The legacy daemon uses `-tags daemon`;
+the original preview uses the default build. The new per-vault service uses
+`-tags workspaces` and is deployed separately.
 
 ```sh
 bash scripts/check-daemon.sh
@@ -91,6 +114,6 @@ required. Run it in a macOS graphical session with the login Keychain available.
 Verified against the downloaded `v0.1.0-preview.1` macOS arm64 daemon package
 (checksum checked), including bidirectional sync and native app restart.
 
-This GitHub publication workflow is separate from deployment of managed Sync.
-For managed Sync, make and test changes locally; the user pushes to Gitea and
+This GitHub publication workflow is separate from deployment of OrbitalNote Workspaces.
+For the managed service, make and test changes locally; the user pushes to Gitea and
 pulls on EC2 before authorized deployment checks.

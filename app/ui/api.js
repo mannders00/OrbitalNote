@@ -21,9 +21,15 @@ export async function call(method, q = {}) {
   if (!response.ok) throw new Error(result.error || 'Could not complete operation');
   return result;
 }
-export async function chooseWorkspace(reconnectOnly = false) {
+export async function recentWorkspaces() {
+  return native ? (await (await wails()).Call.ByName('main.Host.RecentWorkspaces')) || [] : [];
+}
+export async function chooseWorkspace(reconnectOnly = false, recent = '') {
   if (!native) return null;
-  try { return await (await wails()).Call.ByName(reconnectOnly ? 'main.Host.ReconnectWorkspace' : 'main.Host.ChooseWorkspace'); }
+  try {
+    if (recent) return await (await wails()).Call.ByName('main.Host.OpenRecent', recent);
+    return await (await wails()).Call.ByName(reconnectOnly ? 'main.Host.ReconnectWorkspace' : 'main.Host.ChooseWorkspace');
+  }
   catch (error) { throw new Error((error.message || String(error)).replace(/^Binding call failed:\s*Bound method returned an error:\s*/i, '')); }
 }
 export async function onClose(handler) { if (native) (await wails()).Events.On('workspace:request-close', handler); }
@@ -32,8 +38,8 @@ export async function quit() { if (native) return (await wails()).Call.ByName('m
 export async function zoomNative(direction) { if (native) return (await wails()).Call.ByName('main.Host.Zoom', direction); }
 export async function centerWindowControls(height) { return (await wails()).Call.ByName('main.Host.CenterWindowControls', height); }
 export async function syncCall(method, ...args) {
-  if (!native) throw new Error('Sync settings are available in the native desktop and Android apps.');
-  if (!['Status', 'Start', 'StartServer', 'Folder', 'Finish', 'Create', 'Connect', 'Recovery', 'Disconnect'].includes(method)) throw new Error('Unknown Sync action');
+  if (!native) throw new Error('OrbitalNote Workspaces settings are available in the native desktop and Android apps.');
+  if (!['Status', 'Start', 'StartServer', 'Folder', 'Finish', 'Create', 'Connect', 'ConfirmBackup', 'Recovery', 'Disconnect'].includes(method)) throw new Error('Unknown sync action');
   return (await wails()).Call.ByName(`main.Host.Sync${method}`, ...args);
 }
 export async function setNativeTheme(dark) {
@@ -61,7 +67,7 @@ export async function setNativeTheme(dark) {
   return (await wails()).Window.SetBackgroundColour(shade, shade, shade, 255);
 }
 export async function openExternal(url) {
-  if (!/^(https?:|mailto:)/i.test(url)) throw new Error('Unsupported link scheme');
+  if (!/^(https?:\/\/|mailto:)/i.test(url)) throw new Error('Unsupported link scheme');
   if (native && window.OrbitalNoteAndroid) {
     const error = window.OrbitalNoteAndroid.openURL(url);
     if (error) throw new Error(error);

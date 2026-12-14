@@ -12,9 +12,7 @@ Java and `~/Library/Android/sdk`. Override `JAVA_HOME`, `ANDROID_HOME`, or
 dependencies.
 
 Enable USB debugging on the phone, connect it, and accept the authorization prompt.
-On macOS, double-click **Build for Android.command** in the repository root to
-build, install, and launch the debug app. This updates the app, not your notes.
-From the repository root:
+From the repository root, build, install and launch the debug app:
 
 ```sh
 bash scripts/build-android.sh --install
@@ -42,7 +40,7 @@ to Test Notebook. Neither workspace requires an account.
 
 Linked folders are scanned every five seconds while foregrounded and on resume.
 External edits are reconciled with open notes; stale saves are rejected. Missing
-permissions or incomplete provider listings pause Sync and show a reconnect error.
+permissions or incomplete provider listings pause sync and show a reconnect error.
 Select the same folder again to restore access, including when unsaved edits are
 still open.
 
@@ -99,14 +97,14 @@ Use `adb -s <serial>` if multiple devices are connected. On macOS, `adb` is norm
 at `~/Library/Android/sdk/platform-tools/adb` if it is not on your `PATH`.
 Chrome's `chrome://inspect/#devices` can inspect the debug WebView over USB.
 
-## Encrypted Sync preview
+## OrbitalNote Workspaces
 
-The updated app includes Settings → OrbitalNote Sync. Sign in to OrbitalNote,
+The updated app includes Settings → OrbitalNote Workspaces. Sign in to OrbitalNote,
 approve the displayed device code, and connect using the recovery
-key from your desktop. The app connects to `https://sync.orbitalnote.org/`
-automatically; no server address is needed.
+key from your desktop. The default is `https://sync.orbitalnote.org/workspaces/`.
+Choose **Original preview** for an existing `https://sync.orbitalnote.org/` account.
 Sync uses the currently selected private notebook or linked folder, works while
 the app is in the foreground, and reconciles on resume. Each workspace retains
-its own Sync binding. Only `.org` files are transferred, including the root
+its own sync binding. Only `.org` files are transferred, including the root
 `.orbitalnote.org` shared settings file. Provider failure and settings-conflict
-handling are covered by the local two-device encrypted Sync integration test.
+handling are covered by the local two-device encrypted sync integration test.

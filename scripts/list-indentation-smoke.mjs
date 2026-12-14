@@ -21,8 +21,9 @@ try {
     await page.keyboard.press('ControlOrMeta+o');
     await page.locator('#palette-input').fill(path);
     await page.keyboard.press('Enter');
-    await page.locator('#source').waitFor();
-    const positions = mode => page.locator(mode === 'source' ? '#source' : '#preview').evaluate((root, mode) => {
+    const editor = page.locator('.ui-document .ui-source'), preview = page.locator('.ui-document .ui-preview');
+    await editor.waitFor();
+    const positions = mode => (mode === 'source' ? editor : preview).evaluate((root, mode) => {
       const labels = ['Paragraph', 'one', 'two', 'three', 'four', 'five', 'parent', 'child', 'sibling', 'first', 'nested', 'last', 'solo'];
       return Object.fromEntries(labels.map(label => {
         const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -43,14 +44,14 @@ try {
     };
     for (const mode of ['source', 'preview']) {
       if (mode === 'preview') await page.keyboard.press('ControlOrMeta+e');
-      const root = page.locator(mode === 'source' ? '#source' : '#preview');
+      const root = mode === 'source' ? editor : preview;
       await root.waitFor({ state: 'visible' });
       if (mode === 'source') await root.evaluate(el => { el.setSelectionRange(0, 0); el.focus(); });
       const before = await positions(mode); check(before);
       if (mode === 'source') {
         const bullets = await root.evaluate(el => [...el.querySelectorAll('.cm-line')].filter(line => /^- (one|five|solo)$/.test(line.textContent)).map(line => {
           const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT); let node;
-          while (node = walker.nextNode()) if (node.textContent.startsWith('- ')) {
+          while (node = walker.nextNode()) if (node.textContent.startsWith('-')) {
             const range = document.createRange(); range.setStart(node, 0); range.setEnd(node, 1); return range.getBoundingClientRect().x;
           }
         }));
@@ -104,7 +105,19 @@ try {
         for (const key of Object.keys(before)) assert(Math.abs(shifted[key] - before[key] - (touch && [label, child].includes(key) ? 26 : 0)) < 1, `${mode}: ${label} and its child shift together, without moving siblings`);
       }
       if (mode === 'source') await root.evaluate(el => { el.setSelectionRange(0, 0); el.focus(); });
-      assert.equal(await page.locator('#source').evaluate(el => el.value), source);
+      const checklist = root.getByRole('button', { name: 'Expand list item: [ ] parent', exact: true });
+      if (mode === 'source') await editor.evaluate(el => { const at = el.value.indexOf('parent'); el.setSelectionRange(at, at); el.focus(); });
+      else await preview.locator('.preview-list-label').filter({ hasText: 'parent' }).click();
+      await page.keyboard.press('ControlOrMeta+Alt+l');
+      if (mode === 'source') await editor.evaluate(el => el.setSelectionRange(0, 0));
+      else await preview.getByText('Paragraph', { exact: true }).click();
+      await page.mouse.move(0, 0);
+      assert.ok(await checklist.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      }), 'Collapsed checklist caret remains clickable off the active row');
+      await checklist.click();
+      assert.equal(await editor.evaluate(el => el.value), source);
     }
     assert.deepEqual(errors, []);
     await page.close();

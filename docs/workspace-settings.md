@@ -15,25 +15,25 @@ sidebar widths, credentials, and custom CSS remain local.
 
 Settings live in `.orbitalnote.org` at the workspace root, inside a
 versioned JSON source block. This dedicated file uses the existing encrypted note
-Sync protocol, so it works without a server upgrade. It is omitted from the note
+sync protocol, so it works without a server upgrade. It is omitted from the note
 tree and task file picker. Nothing in the source block is executed.
 
 Existing `OrbitalNote-settings.org` settings are copied byte-for-byte to the new
 name, then removed only if their revision still matches. If both names already
 exist, the new file takes precedence and the old file is retained for comparison.
-Update all Sync clients before sharing the new filename: older clients reject
-hidden document paths and may stop Sync when they encounter it. The server needs
+Update all sync clients before sharing the new filename: older clients reject
+hidden document paths and may stop syncing when they encounter it. The server needs
 no upgrade because filenames remain inside encrypted documents.
 
 If the shared file already contains a selected category, enabling it applies the
 shared values. Otherwise the device publishes its current values. Later changes
 to selected categories update the file using revision-checked saves, preserving
-other categories. Normal Sync must be configured to transfer the file to another
-device; selecting a checkbox alone does not connect a Sync account.
+other categories. Syncing must be configured to transfer the file to another
+device; selecting a checkbox alone does not connect an OrbitalNote Workspaces account.
 
 Disabling a category keeps the device's current values and stops sharing/applying
 that category. It does not erase values needed by other devices. Concurrent offline
-changes use the existing Sync conflict-copy behavior; conflicting settings remain
+changes use the existing sync conflict-copy behavior; conflicting settings remain
 recoverable in the generated conflict note.
 
 ## Reading layout

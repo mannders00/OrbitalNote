@@ -9,10 +9,10 @@ import (
 func Samples(now time.Time) map[string]string {
 	stamp := func(offset int) string { return now.AddDate(0, 0, offset).Format("2006-01-02 Mon") }
 	return map[string]string{
-		"Welcome.org": `#+TITLE: A little space to think
+		"Welcome.org": `#+TITLE: Welcome to OrbitalNote
 #+FILETAGS: :welcome:
 
-* Welcome to your demo workspace
+* Try it out
 This is the real OrbitalNote editor, running locally in your browser.
 Try changing a note, completing a task, or moving an event in Calendar.
 

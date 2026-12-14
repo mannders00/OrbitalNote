@@ -11,7 +11,7 @@ feature. This audit describes the scope of 0.1.0-preview.9.
 | Agenda views | Date presets, text/type search, clickable compound rules | Compact filter-chip group with rule popup, all/any matching, and workspace-local saved named views |
 | Navigation | Filename picker, content search, tabs/splits, outline and backlinks | Distinct icons, tab insertion marker, file/folder action menus |
 | Text formatting | Org bold, italic, code, underline, strike, lists, checkboxes and tables render | Insert/format menu plus assignable commands for common formatting and starter blocks; table cell tooling and list auto-continuation still merit follow-up |
-| Images | Confined local image loading in reading preview | Image insertion dialog; image paste/import, resize/caption UI and encrypted attachment Sync remain follow-ups |
+| Images | Confined local image loading in reading preview | Image insertion dialog; image paste/import, resize/caption UI and encrypted attachment sync remain follow-ups |
 | Diagrams | Previously showed source only | Bundled offline Mermaid rendering in reading preview, source disclosure, insertion command, visible fallback on syntax errors |
 | Math | Previously retained source text | Bundled offline KaTeX inline/display math and `src latex` math blocks; insertion commands. Full LaTeX documents/packages are not supported by KaTeX |
 | Code | Syntax-highlighted Org source blocks | Insert code/quote blocks. Code execution/Babel is not part of this iteration |
@@ -28,7 +28,7 @@ Menus expose common actions; raw Org remains available for advanced syntax.
 
 1. Accessibility and mobile-device validation of the new menus/popups.
 2. Saved-view management refinements based on real workflows.
-3. Image paste/import and caption/size controls; attachment Sync separately.
+3. Image paste/import and caption/size controls; attachment sync separately.
 4. Table editing, list continuation, repeater semantics, and event resizing.
 5. Footnote/citation insertion and better link-to-heading selection if user
    workflows demonstrate demand.

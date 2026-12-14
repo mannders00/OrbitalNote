@@ -25,7 +25,7 @@ job intentionally fails if signing is missing instead of publishing a debug APK.
 The APK uses application ID `com.orbitalnote.preview`, with the release workflow
 run number as its monotonically increasing version code. Keep that numbering
 when migrating workflows. A release-key APK cannot update a developer-debug-key
-installation in place. Preserve/recover the notebook through Sync before changing
+installation in place. Preserve/recover the notebook through OrbitalNote Workspaces before changing
 signing identities; do not uninstall a user's debug app as part of deployment.
 
 Local builds: `bash scripts/build-android.sh`; `--install` updates a connected
@@ -44,26 +44,26 @@ xcrun simctl launch booted com.orbitalnote.preview
 ```
 
 The native UIKit entry point opens a persistent private notebook, uses native
-Safari for account authorization and Keychain for Sync credentials, and pauses
-Sync while backgrounded. Linked Files-provider folders are not implemented.
+Safari for account authorization and Keychain for workspace credentials, and pauses
+sync while backgrounded. Linked Files-provider folders are not implemented.
 
 This is not an iPhone-installable IPA. Apple Developer enrollment, a registered
 bundle ID, signing/provisioning, and App Store Connect/TestFlight configuration
 are still needed for device distribution. Do not advertise simulator ZIPs as
-consumer iOS downloads. Real-device iOS Sync remains to be validated.
+consumer iOS downloads. Real-device iOS sync remains to be validated.
 
 ## Website release handoff
 
 The platform picker resolves actual assets from GitHub releases, including
 prereleases; it never sends customers to the GitHub Assets list. If GitHub's API
 is unavailable, verified pinned desktop downloads remain available, explicitly
-labelled as older builds without Sync. Android is only offered once a matching
+labelled as older builds without multi-vault sync. Android is only offered once a matching
 signed release asset exists. iOS currently explains its availability status.
 
-Publish the new client release before promoting the Sync purchase funnel.
+Publish the new client release before promoting OrbitalNote Workspaces subscriptions.
 Deploy `web/` via the normal Gitea pull workflow. The Caddy CSP needs
 `connect-src 'self' https://api.github.com` for fresh release discovery; ask for
 authorization before changing production Caddy configuration.
 
 The interactive website demonstration is in-memory only. It sends no note content
-to Sync and resets on reload. Native Sync and Stripe signup remain real services.
+to OrbitalNote Workspaces and resets on reload. Native sync and Stripe signup use separate services.

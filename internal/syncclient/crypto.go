@@ -23,10 +23,11 @@ const MaxNote = 8 << 20
 const MaxCipher = 9 << 20
 
 type Keys struct {
-	Vault  string
-	secret []byte
-	aead   cipher.AEAD
-	names  []byte
+	Vault      string
+	secret     []byte // recovery root; absent on invited clients
+	aead       cipher.AEAD
+	encryption []byte
+	names      []byte
 }
 type Document struct {
 	Path    string
@@ -65,6 +66,9 @@ func makeKeys(vault string, secret []byte) (*Keys, error) {
 	if err != nil {
 		return nil, err
 	}
+	return contentKeys(vault, secret, encryption, names)
+}
+func contentKeys(vault string, secret, encryption, names []byte) (*Keys, error) {
 	block, err := aes.NewCipher(encryption)
 	if err != nil {
 		return nil, err
@@ -73,9 +77,12 @@ func makeKeys(vault string, secret []byte) (*Keys, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Keys{vault, secret, aead, names}, nil
+	return &Keys{Vault: vault, secret: secret, aead: aead, encryption: encryption, names: names}, nil
 }
 func (k *Keys) Recovery() string {
+	if len(k.secret) == 0 {
+		return ""
+	}
 	return "on1." + k.Vault + "." + base64.RawURLEncoding.EncodeToString(k.secret)
 }
 func (k *Keys) FileID(p string) string {

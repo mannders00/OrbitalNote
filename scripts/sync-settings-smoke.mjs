@@ -12,7 +12,7 @@ try {
     export async function openExternal(url){window.openedURL=url;}
     export async function syncCall(method,...args){
       window.calls.push([method,...args]);
-      if(method==='Status')return {server,signedIn,connected,message:connected?'Up to date':'Not connected',used:0,quota:1e9};
+      if(method==='Status')return {server,signedIn,connected,message:connected?'Up to date':'Not connected',used:0,quota:1e9,...(signedIn && server.endsWith('/workspaces') ? {workspaceId:'test-vault',initialized:true} : {})};
       if(method==='StartServer'){server=args[0];return {code:'ABCD',url:server+'/device?code=ABCD'};}
       if(method==='Finish'){if(!window.approved)throw new Error('approve the device code on the website first');signedIn=true;}
       if(method==='Connect')connected=true;
@@ -22,8 +22,8 @@ try {
   assert.ok(await page.locator('#sync-server-field').isHidden());
   assert.ok(await page.locator('#sync-workspace-setup').isHidden());
   await page.locator('#sync-start').click();
-  assert.deepEqual(await page.evaluate(() => window.calls.find(c => c[0] === 'StartServer')), ['StartServer', 'https://sync.orbitalnote.org']);
-  assert.equal(await page.evaluate(() => window.openedURL), 'https://sync.orbitalnote.org/device?code=ABCD');
+  assert.deepEqual(await page.evaluate(() => window.calls.find(c => c[0] === 'StartServer')), ['StartServer', 'https://sync.orbitalnote.org/workspaces']);
+  assert.equal(await page.evaluate(() => window.openedURL), 'https://sync.orbitalnote.org/workspaces/device?code=ABCD');
   await page.waitForFunction(() => window.calls.some(c => c[0] === 'Finish'));
   assert.ok(await page.locator('#sync-workspace-setup').isHidden());
   await page.evaluate(() => { window.approved = true; });
@@ -33,8 +33,13 @@ try {
   await page.locator('#sync-connect').click();
   await page.locator('#sync-workspace-setup').waitFor({ state: 'hidden' });
   assert.equal(await page.locator('#sync-join-key').inputValue(), '');
+  await page.locator('#sync-account').click();
+  assert.equal(await page.evaluate(() => window.openedURL), 'https://sync.orbitalnote.org/workspaces/test-vault/');
   await page.locator('#sync-disconnect').click();
   await page.waitForFunction(() => !document.querySelector('#sync-start').disabled);
+  await page.locator('#sync-provider').selectOption('hosted');
+  await page.locator('#sync-account').click();
+  assert.equal(await page.evaluate(() => window.openedURL), 'https://sync.orbitalnote.org/');
   await page.locator('#sync-provider').selectOption('self-hosted');
   await page.locator('#sync-server').fill('http://insecure.example.com');
   await page.locator('#sync-start').click();

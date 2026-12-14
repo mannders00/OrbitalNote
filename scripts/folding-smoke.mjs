@@ -102,6 +102,18 @@ try {
     assert.ok(Math.abs(geometry.glyphY - geometry.iconY) < 5, JSON.stringify(geometry));
   };
   const sourceParent = buttonFor(mixedEditor, 'Collapse list item: [ ] Checklist parent');
+  const shortcut = 'ControlOrMeta+Alt+l';
+  await mixedEditor.evaluate(el => { const pos = el.value.indexOf('Checklist parent'); el.focus(); el.setSelectionRange(pos, pos); });
+  await page.keyboard.press(shortcut);
+  await moveAway();
+  await opacity(buttonFor(mixedEditor, 'Expand list item: [ ] Checklist parent'), 1);
+  assert.equal(await mixedEditor.locator('.cm-foldPlaceholder:visible').count(), 0);
+  await page.keyboard.press(shortcut);
+  assert.deepEqual(await foldState(), { headings: [], lists: [] });
+  const parentRow = mixedEditor.locator('.org-list-fold-line').filter({ hasText: 'Checklist parent' });
+  await parentRow.click({ modifiers: ['ControlOrMeta'] });
+  assert.deepEqual((await foldState()).lists, ['[ ] Checklist parent']);
+  await parentRow.click({ modifiers: ['ControlOrMeta'] });
   await moveAway(); await opacity(sourceParent, 0);
   await mixedEditor.locator('.org-list-fold-line').filter({ hasText: 'Checklist parent' }).hover();
   await opacity(sourceParent, 1); await aligned(sourceParent);
@@ -132,8 +144,13 @@ try {
   await previewParent.dispatchEvent('click', { metaKey: true });
   assert.deepEqual((await foldState()).lists, ['[ ] Checklist parent', '[ ] Checklist child']);
   const foldedLabel = preview.locator('.preview-list-label.is-folded').filter({ hasText: 'Checklist parent' });
-  assert.equal(await foldedLabel.locator('.preview-list-ellipsis').innerText(), '…');
+  await moveAway();
+  await opacity(foldedLabel.locator('.preview-list-fold'), 1);
+  assert.doesNotMatch(await foldedLabel.innerText(), /…/);
   assert.ok(await preview.getByText('Checklist leaf', { exact: true }).isHidden());
+  await page.keyboard.press(shortcut);
+  assert.deepEqual((await foldState()).lists, ['[ ] Checklist child']);
+  await page.keyboard.press(shortcut);
   await foldedLabel.locator('.preview-list-fold').click({ modifiers: ['Meta'] });
   assert.deepEqual((await foldState()).lists, []);
   await page.evaluate(() => document.activeElement.blur());
@@ -153,5 +170,5 @@ try {
   assert.match(await mixedEditor.innerText(), /Checklist leaf|Bullet leaf|Inner leaf/);
   assert.equal((await api('Read', { id: state.id, path: mixedPath })).source, mixed);
   assert.deepEqual(errors, []);
-  console.log('PASS: heading/list folds, hover visibility, vertical alignment, preview ellipses, Cmd/Ctrl recursive folding, mode synchronization, and unchanged CRLF source.');
+  console.log('PASS: heading/list folds, persistent collapsed carets, shortcuts, recursive folding, mode synchronization, and unchanged CRLF source.');
 } finally { await browser.close(); }

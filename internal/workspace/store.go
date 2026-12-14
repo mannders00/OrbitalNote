@@ -18,6 +18,12 @@ var ErrConflict = errors.New("file changed on disk; your edits have been retaine
 const MaxFileSize = 8 << 20
 const SettingsFile = ".orbitalnote.org"
 
+// Match the editor's hidden settings paths, including workspaces that haven't
+// migrated yet. Neither belongs in a public copy of the user's notes.
+func IsSettingsFile(p string) bool {
+	return p == SettingsFile || p == "OrbitalNote-settings.org"
+}
+
 type File struct {
 	Path      string `json:"path"`
 	Directory bool   `json:"directory"`

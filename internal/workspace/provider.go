@@ -47,9 +47,10 @@ func openStore(s *Service, identity, name string, store Store, allowUnavailable 
 	s.disk = nil
 	s.store, s.root, s.notes = store, identity, next.notes
 	next.state.ID = s.state.ID + 1
-	next.state.Version = s.state.Version + 1
+	next.state.Version = s.state.Version
 	next.state.Key = Revision([]byte(identity))
 	s.state = next.state
+	s.changed()
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
 	go s.pollProvider(ctx, s.state.ID)

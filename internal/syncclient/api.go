@@ -35,7 +35,9 @@ func NewFolderAPI(origin, token string) (*API, error) {
 func newAPI(origin, token string, folder bool) (*API, error) {
 	origin = strings.TrimRight(strings.TrimSpace(origin), "/")
 	u, err := url.Parse(origin)
-	if err != nil || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost" || folder && net.ParseIP(u.Hostname()).IsPrivate()))) {
+	// The hosted dashboard and the original preview share an origin. Keep
+	// the namespace in the saved endpoint and checkpoint binding.
+	if err != nil || u.Host == "" || (u.EscapedPath() != "" && (folder || u.EscapedPath() != "/workspaces")) || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.User != nil || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost" || folder && net.ParseIP(u.Hostname()).IsPrivate()))) {
 		return nil, errors.New("use an HTTPS server origin, or HTTP localhost for development")
 	}
 	client := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("sync server redirects are not allowed") }}
@@ -112,6 +114,7 @@ type Head struct {
 	Size int64  `json:"size"`
 }
 type Manifest struct {
+	Role  string `json:"role,omitempty"`
 	Vault string `json:"vault"`
 	Heads []Head `json:"heads"`
 	Used  int64  `json:"used"`

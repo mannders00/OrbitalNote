@@ -181,6 +181,31 @@ try {
   assert.deepEqual(await editor.evaluate(el => el.getFoldRanges()), savedFolds.map(r => ({ from: r.from + 6, to: r.to + 6 })));
   assert.equal(await editor.evaluate(el => el.value), 'Intro\n' + rawText);
   console.log('PASS raw source, mapped folds and preview/formatted round trips');
+  const hitText = '#+TITLE: Pointer test\n#+AUTHOR: Example\n\n* Heading\nSelect exactly this word\nWrong row for selection\n';
+  await editor.evaluate((el, text) => {
+    el.replaceText(text, 0, el.value.length);
+    el.jumpTo(text.indexOf('Heading'));
+  }, hitText);
+  await settle();
+  for (const raw of [false, true]) {
+    if (raw) await presentation('Show Org source');
+    const { left, right, y } = await editor.locator('.cm-line').filter({ hasText: 'Select exactly' }).evaluate(line => {
+      const range = document.createRange();
+      range.setStart(line.firstChild, 7);
+      range.setEnd(line.firstChild, 14);
+      const rect = range.getBoundingClientRect();
+      return { left: rect.left + 1, right: rect.right - 1, y: rect.top + rect.height / 2 };
+    });
+    await page.mouse.click(right, y);
+    assert.equal(await editor.evaluate(el => el.selectionStart), hitText.indexOf('exactly') + 7);
+    await page.mouse.move(left, y);
+    await page.mouse.down();
+    await page.mouse.move(right, y, { steps: 6 });
+    await page.mouse.up();
+    assert.equal(await editor.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), 'exactly');
+  }
+  await presentation('Use formatted editor');
+  console.log('PASS click and drag offsets below file metadata in formatted and raw source');
   const largeText = Array.from({ length: 400 }, (_, i) => `* Heading ${i}\nBody ${i}\n** Child ${i}\nChild body\n`).join('');
   await editor.evaluate((el, text) => el.replaceText(text, 0, el.value.length), largeText);
   await toggle();

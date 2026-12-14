@@ -25,7 +25,7 @@ func openInitialWorkspace(s *workspace.Service) error {
 		if err := os.MkdirAll(folder, 0700); err != nil {
 			return err
 		}
-		if err := os.WriteFile(filepath.Join(folder, "Welcome.org"), []byte("#+TITLE: Welcome to OrbitalNote\n\n* Your iOS preview notebook\nNotes live in private app storage. Uninstalling deletes the local notebook.\nConnect encrypted Sync in Settings to bring your notes to this device.\n"), 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(folder, "Welcome.org"), []byte("#+TITLE: Welcome to OrbitalNote\n\n* Your iOS preview notebook\nNotes live in private app storage. Uninstalling deletes the local notebook.\nConnect OrbitalNote Workspaces in Settings to bring your notes to this device.\n"), 0600); err != nil {
 			return err
 		}
 	} else if err != nil {

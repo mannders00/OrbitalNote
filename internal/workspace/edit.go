@@ -36,6 +36,6 @@ func (s *Service) Reschedule(id uint64, p, revision string, start, end int, date
 	}
 	note := Note{Path: p, Revision: rev, Document: orgdoc.Parse(source)}
 	s.notes[p] = note
-	s.state.Version++
+	s.changed()
 	return note, nil
 }

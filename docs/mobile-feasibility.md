@@ -62,7 +62,7 @@ private test notebook. See [Android testing](android-testing.md).
 An Android document-provider adapter is now implemented through an app-owned JNI
 bridge and `workspace.Store`. The emulator verifies selection, original-file
 writes, revision conflicts, file operations, retained grants, cold restart, and
-external changes while stopped. Provider errors block encrypted Sync; interrupted
+external changes while stopped. Provider errors block encrypted sync; interrupted
 writes retain exportable recovery copies. See the Android testing guide for
 provider atomicity limits and the repeatable smoke test.
 

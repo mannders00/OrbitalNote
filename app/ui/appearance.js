@@ -49,6 +49,8 @@ export function setupAppearance(select, nativeTheme) {
     const customBase = /Base appearance:\s*(light|dark)/i.exec(custom.textContent)?.[1].toLowerCase();
     const mode = customBase || (appearance.value === 'system' ? system.matches ? 'dark' : 'light' : appearance.value);
     document.documentElement.dataset.theme = mode;
+    const favicon = document.querySelector('link[rel="icon"]');
+    if (favicon) favicon.href = new URL(mode === 'dark' ? './favicon-dark.png' : './favicon.png', import.meta.url);
     document.documentElement.dataset.themeFamily = id;
     description.textContent = customBase ? 'Standalone custom CSS is active. Clear it below to use the selected preset.' : themeTreatments[id][1];
     builtIn.textContent = customBase ? '' : themeCSS(themeVariant(themes.find(t => t[0] === id), mode));

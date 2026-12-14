@@ -6,11 +6,11 @@ OrbitalNote is a polished, free, open-source Org client for desktop and mobile.
 Notes, tasks, and a visual calendar, built on your own `.org` files.
 Open your existing Org folder or start fresh. No Emacs required.
 
-Work offline without an account. Add optional end-to-end encrypted Sync to
-keep your desktop and phone together.
+Work offline without an account. Add **OrbitalNote Workspaces** for encrypted
+sync, browser editing, and sharing.
 
 **Still in preview, with working native apps.** Notes, editing, calendar,
-agenda, and encrypted Sync are available now. macOS ↔ Android Sync has been
+agenda, and encrypted sync are available now. macOS ↔ Android sync has been
 tested on real devices.
 
 [**Download**](https://orbitalnote.org/#download)
@@ -27,7 +27,7 @@ tested on real devices.
 | Try the app | [Download for your device](https://orbitalnote.org/#download) · [Installation guide](https://orbitalnote.org/docs/installation.html) |
 | Make your first notebook | [First-use walkthrough](https://orbitalnote.org/docs/getting-started.html) · [Org essentials](https://orbitalnote.org/docs/org-basics.html) |
 | Bring existing Org files | [Workspaces and file ownership](https://orbitalnote.org/docs/workspaces.html) |
-| Connect another device | [Encrypted Sync setup](https://orbitalnote.org/docs/sync.html) |
+| Connect another device | [OrbitalNote Workspaces setup](https://orbitalnote.org/docs/sync.html) |
 | Ask a question or report a problem | [Troubleshooting](https://orbitalnote.org/docs/troubleshooting.html) · [Discussions](https://github.com/mannders00/OrbitalNote/discussions) · [Bug reports](https://github.com/mannders00/OrbitalNote/issues/new?template=bug.yml) |
 | Explore or contribute to the code | [Building and technical details](#building-and-technical-details) · [Contributing](CONTRIBUTING.md) · [Roadmap](docs/roadmap.md) |
 
@@ -112,23 +112,22 @@ Plan something at your desk, walk away,
 open OrbitalNote on your phone later, and check it off. Come back to your desktop
 and the note reflects what you did.
 
-**OrbitalNote Sync is live as a paid preview.** It's end-to-end encrypted and
-works across desktop and mobile. Updates happen automatically while the apps
-are open and connected. Android catches up when you reopen it; it doesn't yet
-sync while the app is closed.
+**OrbitalNote Workspaces** groups each hosted Org vault, its browser editor,
+members and subscription under one account. You can own several vaults.
 
-- **$5/month or $48/year USD** ($4/month when billed yearly).
-- **1 GB**, including retained encrypted revision history.
-- One workspace of `.org` notes in this preview.
-- Subscribe through Stripe. Manage or cancel from your account.
+- **US$5/month per hosted vault you own**, each with 1 GB including encrypted history.
+- Extra devices and invited editors and viewers are included. Manage or cancel
+  each subscription separately through Stripe.
+- Edit in the browser, inspect diffs, restore versions and export attributed Git
+  history. Publish read-only snapshots of a note or all notes in a vault.
+- Use **Storage & history** in the hosted dashboard to preview and remove
+  previous versions while keeping the newest 10 or just the latest per file.
 
-Download the app, [create your Sync account](https://sync.orbitalnote.org/signup),
-then open **Settings → OrbitalNote Sync**. Connect your first workspace and save
-its recovery key. Use that key to connect your other device.
-
-Hosted Sync connects to OrbitalNote automatically. Choose **Sign in to
-OrbitalNote**, approve the device code in your browser, and return to the app.
-Sign-in finishes automatically. Existing encrypted servers use **Self-hosted encrypted server**.
+Open one local folder per vault. In **Settings → OrbitalNote Workspaces**,
+choose **Sign in and choose a vault**, check the code, and approve the device.
+Create your encryption key on the first device and store it in a password
+manager. Use it to connect other devices. The native apps sync while open;
+Android catches up when reopened.
 
 **On a Raspberry Pi**, run one `orbitalnote-daemon` for both the browser editor
 and native sync to an ordinary folder. Build a 64-bit Pi package with
@@ -139,16 +138,15 @@ and native sync to an ordinary folder. Build a 64-bit Pi package with
 ```
 
 Use the Pi's own WireGuard address. Open that origin in a browser, then choose
-**Trusted folder daemon** in updated native apps. See the [Pi setup guide](server/daemon/folder.md)
-for pairing and conflicts, and the [workspace roadmap](server/daemon/workspace-roadmap.md)
-for encrypted hosting and collaboration.
+**Trusted folder daemon** in updated native apps. See the [Pi connection guide](docs/self-hosted-sync.md)
+for pairing and conflicts. The daemon and its packaging script are separate
+from the public native client.
 
-[**Get Sync preview**](https://sync.orbitalnote.org/signup)
-· [Sync setup guide](https://orbitalnote.org/docs/sync.html)
-· [Manage your account](https://sync.orbitalnote.org/)
+[**OrbitalNote Workspaces**](https://sync.orbitalnote.org/workspaces/)
+· [Setup guide](https://orbitalnote.org/docs/sync.html)
 
-The app stays free and works offline without a subscription. Hosted Sync is
-optional. Attachments and history cleanup aren't available yet.
+The app stays free and works offline without a subscription. OrbitalNote Workspaces is
+optional. Attachments aren't synced.
 
 ## A preview, with room to grow
 
@@ -163,7 +161,7 @@ Current preview limits:
 - This isn't a complete Emacs or Org agenda implementation. There's no Babel
   execution, and some advanced Org constructs won't appear in reading preview.
 - iPhone distribution, desktop notarization, and automatic app updates are still
-  ahead. Don't buy Sync for iPhone expecting an installable app today.
+  ahead. There is no installable iPhone app yet.
 
 Found something? [Open an issue](https://github.com/mannders00/OrbitalNote/issues).
 Want to talk through an idea? [Join the Discord](https://discord.gg/TdXgh69gwP)
@@ -172,7 +170,7 @@ or email [matt@masoftware.net](mailto:matt@masoftware.net).
 ## Open source, ordinary files
 
 The native client is **GPL-3.0-only**. You can read it, build it, and contribute.
-Your notes stay ordinary `.org` files, and the hosted Sync service isn't required
+Your notes stay ordinary `.org` files, and OrbitalNote Workspaces isn't required
 to build or use the app.
 
 [Contributing](CONTRIBUTING.md) · [License](LICENSE) · [Third-party notices](NOTICE)
@@ -185,8 +183,7 @@ to build or use the app.
 
 ### Run the native application
 
-**Apple Silicon testing:** use `bash scripts/build-macos-arm64.sh` on your MacBook,
-or double-click `Build for Mac.command` in a source checkout. This creates
+**Apple Silicon testing:** run `bash scripts/build-macos-arm64.sh` from the repository root. This creates
 an ARM64 `.app` and ZIP with ad-hoc signing. See [Mac testing](docs/macos-testing.md)
 for prerequisites and the native test checklist. macOS ARM64 builds are packaged
 and verified locally; CI also builds Intel macOS, Windows and Linux packages.

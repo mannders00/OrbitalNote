@@ -4,6 +4,11 @@ import (
 	"errors"
 	"log"
 	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
 	"sync/atomic"
 
 	"github.com/mannders00/OrbitalNote/app/ui"
@@ -36,8 +41,50 @@ func (h *Host) ChooseWorkspace() (workspace.Snapshot, error) {
 	if err != nil || p == "" {
 		return h.service.Status(), err
 	}
+	return h.openFolder(p)
+}
+
+func (h *Host) RecentWorkspaces() []string {
+	return readPreferences().Recent
+}
+
+func (h *Host) OpenRecent(p string) (workspace.Snapshot, error) {
+	if p == "" || !slices.Contains(h.RecentWorkspaces(), p) {
+		return workspace.Snapshot{}, errors.New("choose this folder again")
+	}
+	return h.openFolder(p)
+}
+
+func (h *Host) openFolder(p string) (workspace.Snapshot, error) {
+	current := h.service.Status()
+	if current.ID != 0 && runtime.GOOS != "android" && runtime.GOOS != "ios" {
+		// A desktop instance owns one workspace, including its sync engine and
+		// unsaved buffers. Start a separate instance without touching either.
+		folder, err := filepath.Abs(p)
+		if err != nil {
+			return current, err
+		}
+		if workspace.Revision([]byte(folder)) == current.Key {
+			return current, nil
+		}
+		exe, err := os.Executable()
+		if err != nil {
+			return current, err
+		}
+		child := exec.Command(exe, folder)
+		child.Stderr = os.Stderr
+		if err := child.Start(); err != nil {
+			return current, err
+		}
+		go func() {
+			if err := child.Wait(); err != nil {
+				log.Printf("Workspace window: %v", err)
+			}
+		}()
+		return current, nil
+	}
 	// Serialize folder changes with Sync configuration and reconciliation.
-	h.sync.mu.Lock()
+	h.sync.lockWorkspaceChange()
 	defer h.sync.mu.Unlock()
 	state, err := openWorkspacePath(h.service, p)
 	if err == nil {
@@ -55,7 +102,7 @@ func (h *Host) ReconnectWorkspace() (workspace.Snapshot, error) {
 	if err != nil || p == "" {
 		return h.service.Status(), err
 	}
-	h.sync.mu.Lock()
+	h.sync.lockWorkspaceChange()
 	defer h.sync.mu.Unlock()
 	state := h.service.Status()
 	if workspace.Revision([]byte(p)) != state.Key {

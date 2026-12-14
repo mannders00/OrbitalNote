@@ -26,7 +26,7 @@ Click a red TODO or NEXT label to complete the task; click green DONE to reopen 
 ** About this sample
 Dates are fixed to the week of September 28, 2026 so the files remain deterministic.
 Choose All tasks in the agenda or navigate the calendar to that week.
-Attachments are ordinary local files. Current encrypted Sync transfers Org notes,
+Attachments are ordinary local files. OrbitalNote Workspaces transfers Org notes,
 not attachments. Mermaid/KaTeX render in reading view; their source remains editable.
 
 * Keep your tools

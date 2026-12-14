@@ -50,17 +50,30 @@ type Entry struct {
 // Service is shared by the Wails host and the loopback development host.
 // The mutex serializes workspace switching, mutations and snapshot replacement.
 type Service struct {
-	mu     sync.Mutex
-	disk   *Disk
-	store  Store
-	root   string
-	state  Snapshot
-	notes  map[string]Note
-	cancel context.CancelFunc
+	mu      sync.Mutex
+	disk    *Disk
+	store   Store
+	root    string
+	state   Snapshot
+	notes   map[string]Note
+	cancel  context.CancelFunc
+	changes chan struct{}
 }
 
 func NewService() *Service {
-	return &Service{state: Snapshot{Files: []File{}, Warnings: []string{}}, notes: map[string]Note{}}
+	return &Service{state: Snapshot{Files: []File{}, Warnings: []string{}}, notes: map[string]Note{}, changes: make(chan struct{}, 1)}
+}
+
+// Changes wakes the native sync loop after a save or external edit. Coalesce
+// bursts while a transfer is running; a slow network must never block a save.
+func Changes(s *Service) <-chan struct{} { return s.changes }
+
+func (s *Service) changed() {
+	s.state.Version++
+	select {
+	case s.changes <- struct{}{}:
+	default:
+	}
 }
 
 func (s *Service) Open(folder string) (Snapshot, error) {
@@ -156,7 +169,7 @@ func (s *Service) reconcile() error {
 	s.state.Files = files
 	s.state.Warnings = warnings
 	if changed {
-		s.state.Version++
+		s.changed()
 	}
 	return nil
 }
@@ -187,7 +200,7 @@ func (s *Service) Save(id uint64, p, source, revision string) (Note, error) {
 	}
 	n := Note{Path: p, Revision: rev, Document: orgdoc.Parse(source)}
 	s.notes[p] = n
-	s.state.Version++
+	s.changed()
 	if files, e := s.store.List(); e == nil {
 		s.state.Files = files
 	}

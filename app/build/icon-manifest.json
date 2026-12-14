@@ -1,6 +1,6 @@
 {
   "app/ui/mark.svg": "db190267751808f17a6018d532e005affc89b30fde5855e4d0559ee4ded9ffef",
-  "scripts/render-brand.mjs": "053a3e062efb4f1654f1d3a67f451771b78a0c3bd908f5db3c4338dfbdf495d6",
+  "scripts/render-brand.mjs": "c76ca3c28141018b9e728a189287acf8353f79ba8751d0bf88b4a6c37ab3bd92",
   "scripts/render-android-icons.mjs": "17bc8d799becb646b704ea06a7f3f9bf4de4c449d2a6a30a3181535909af6ace",
   "app/build/icon.png": "b6dd4b03258a72e24917ec3f565c94912f37c549d1371be3a4ac0b301f6d04ab",
   "app/build/icon-ios.png": "4562e12ed901595290ab51e0e9251f728329561ab1c3a317a9897f200bac6302",

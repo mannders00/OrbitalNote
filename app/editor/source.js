@@ -611,7 +611,8 @@ export function createEditor(host, getLinkNotes = () => ({ files: [] })) {
   const foldStar = '.org-marker[data-fold-star]';
   function toggleHeading(view, marker, recursive) {
     const start = view.state.doc.lineAt(view.posAtDOM(marker)).from;
-    const heading = headingRanges(view.state.doc.toString()).find(h => h.start === start);
+    const ranges = marker.matches('.org-list-fold-line') ? listRanges : headingRanges;
+    const heading = ranges(view.state.doc.toString()).find(h => h.start === start);
     return heading && foldHeading(view, heading, undefined, recursive);
   }
   let viAdapter;
@@ -646,7 +647,7 @@ export function createEditor(host, getLinkNotes = () => ({ files: [] })) {
     numbers.of([]),
     presentation.of(liveStyles),
     EditorView.domEventHandlers({ pointerdown(event) {
-      const target = primaryModifier(event) && !event.altKey && !event.shiftKey && event.target.closest(`${foldStar}, .source-fold-title`);
+      const target = primaryModifier(event) && !event.altKey && !event.shiftKey && event.target.closest(`${foldStar}, .source-fold-title, .org-list-fold-line`);
       const inlineControl = event.target.closest('a, button, [role="checkbox"], [data-checkbox-line], .org-link');
       foldPress = event.button === 0 && target && !inlineControl ? { x: event.clientX, y: event.clientY, target } : null;
       return false;
@@ -668,7 +669,7 @@ export function createEditor(host, getLinkNotes = () => ({ files: [] })) {
       const pressed = foldPress;
       foldPress = null;
       if (marker && pressed?.target === marker && primaryModifier(event) && !event.altKey && !event.shiftKey) return toggleHeading(view, marker, true);
-      const title = event.target.closest('.source-fold-title');
+      const title = event.target.closest('.source-fold-title, .org-list-fold-line');
       if (title && pressed?.target === title && primaryModifier(event) && !event.shiftKey && !event.altKey) return toggleHeading(view, title, false);
       const task = event.target.closest('[data-task-line]');
       if (!task) {

@@ -20,7 +20,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def main():
     binary = Path(sys.argv[1]).resolve()
-    with tempfile.TemporaryDirectory(prefix="orbitalnote-native-sync-", dir=ROOT / "bin") as temporary:
+    # Go's ./... traversal must skip the incomplete overlay package when the
+    # native check runs alongside tests or vet.
+    with tempfile.TemporaryDirectory(prefix=".orbitalnote-native-sync-", dir=ROOT / "bin") as temporary:
         root = Path(temporary)
         for name in ("home", "native", "peer"):
             (root / name).mkdir()

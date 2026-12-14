@@ -97,6 +97,11 @@ try {
   const openWelcome = () => {
     const button = document.querySelector('#file-tree [data-open="Welcome.org"], #tree [data-open="Welcome.org"]');
     if (!button) return false;
+    // Opening a file normally focuses its editor. Leave the automatic welcome
+    // note rendered until the visitor clicks or tabs into it.
+    document.addEventListener('focusin', event => {
+      if (event.target.matches('.ui-document[data-path="Welcome.org"] .ui-source')) event.target.blur();
+    }, { once: true });
     button.click(); return true;
   };
   const observer = new MutationObserver(() => { if (openWelcome()) observer.disconnect(); });

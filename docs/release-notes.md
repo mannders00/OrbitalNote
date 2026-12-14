@@ -1,8 +1,15 @@
-# OrbitalNote 1.0.0-beta.19
+# OrbitalNote 1.0.0-beta.20
 
 This is a prerelease of OrbitalNote 1.0.
 
 ## New in this beta
+
+- **OrbitalNote Workspaces**: sign in and choose a vault from Settings. Connect a different local folder for each vault.
+- Create a vault, manage billing, or open the [encrypted browser editor](https://sync.orbitalnote.org/workspaces/). Keep your recovery key in a password manager. To join as an editor, accept the owner’s invitation in the browser and paste the private link into the app.
+- Connect to a trusted folder daemon with just its URL, or enter a personal key if the owner requires one. Native saves trigger an immediate sync check.
+- See [setup and pricing](https://orbitalnote.org/docs/sync.html). Hosted vaults are US$5/month each, including other devices and invited members. The local app stays free.
+
+## Included from beta.19
 
 - On touch screens, tap a heading row to show its actions button and tap again to hide it. The chevron folds without a lingering highlight. On headings with nothing to fold, the actions button takes the chevron’s place.
 - Raw Org source shows heading bodies, nested lists, and drawers in full. Fold commands are disabled there. Switch back to the formatted editor or preview to use your folds again.
@@ -156,7 +163,7 @@ This is a prerelease of OrbitalNote 1.0.
 - Six distinct themes with light and dark appearances: Workbench, Terminal,
   Editorial, Studio, Focus, and Blueprint.
 - Refined task editing, date and repeat controls, and in-place deletion confirmation.
-- Reordered Settings with Sync first, shared searchable dropdowns, and keyboard
+- Reordered Settings with OrbitalNote Workspaces first, shared searchable dropdowns, and keyboard
   shortcuts at the bottom.
 - A disposable browser demo built from the real frontend and Go engine using
   WebAssembly, with in-memory edits and reset-on-refresh behavior.
@@ -165,7 +172,7 @@ This is a prerelease of OrbitalNote 1.0.
 
 Native downloads cover macOS (Apple Silicon and Intel), Windows x64, Linux x64,
 and Android ARM64. macOS builds remain unsigned/not notarized. iPhone and iPad
-installation builds are not included. Optional encrypted Sync remains a paid
+installation builds are not included. OrbitalNote Workspaces is an optional paid
 preview; attachment sync and history cleanup are not included yet.
 
 ## Earlier preview improvements
@@ -271,14 +278,14 @@ and [changelog](https://github.com/mannders00/OrbitalNote/blob/main/CHANGELOG.md
 Local validation includes project checks and browser regressions for navigation,
 file management, task links, pickers, folding, and empty headings.
 
-## Self-hosted encrypted Sync
+## Self-hosted OrbitalNote Workspaces
 
 Includes the self-hosted server selector introduced in preview.23. Choose
-**Settings → OrbitalNote Sync → Sync service → Self-hosted server** and enter
-your server's HTTPS origin. Hosted OrbitalNote Sync remains available.
+**Settings → OrbitalNote Workspaces → Service → Self-hosted encrypted server**
+and enter your server's HTTPS origin. For a folder daemon, choose **Trusted folder daemon**.
 
 This client is tested by the release workflow against
-[OrbitalNote Sync daemon 0.1.0-preview.1](https://github.com/mannders00/orbitalnote-sync/releases/tag/v0.1.0-preview.1).
+[OrbitalNote Workspaces daemon 0.1.0-preview.1](https://github.com/mannders00/orbitalnote-sync/releases/tag/v0.1.0-preview.1).
 The products have independent versions and licenses: GPL-3.0-only for the client,
 Sustainable Use License 1.0 for the daemon. Self-hosted accounts need no subscription.
 See the [self-hosting guide](https://github.com/mannders00/OrbitalNote/blob/main/docs/self-hosted-sync.md).
@@ -301,7 +308,7 @@ See [Android testing](https://github.com/mannders00/OrbitalNote/blob/main/docs/a
 and [shared settings](https://github.com/mannders00/OrbitalNote/blob/main/docs/workspace-settings.md).
 Physical-device linked-folder and third-party-provider checks remain pending.
 
-The app works offline without an account. Optional hosted encrypted Sync is
-available at https://sync.orbitalnote.org/ for $5/month or $48/year USD, including
-1 GB. Sync handles `.org` notes in one workspace; attachment sync and history
-cleanup are not yet available. Mobile Sync runs while foregrounded.
+The app works offline without an account. [OrbitalNote Workspaces](https://sync.orbitalnote.org/workspaces/)
+costs US$5/month for each hosted Org vault you own, including 1 GB per vault,
+browser editing, extra devices and invited collaborators. Attachments and history
+cleanup are not yet available. Mobile sync runs while foregrounded.
