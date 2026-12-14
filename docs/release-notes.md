@@ -1,8 +1,15 @@
-# OrbitalNote 1.0.0-beta.20
+# OrbitalNote 1.0.0-beta.21
 
 This is a prerelease of OrbitalNote 1.0.
 
 ## New in this beta
+
+- **macOS:** The close, minimize, and zoom buttons stay in place when you move the pointer, scroll, or switch tabs.
+- **Tablets and web:** The side ribbon now starts at the top of the screen. Phones keep their bottom navigation.
+- **OrbitalNote Workspaces:** The app checks that it received a device code and sign-in link before starting approval.
+- **Using Emacs or another editor?** The [background sync guide](https://orbitalnote.org/docs/daemon.html) explains how to sync an Org folder with the desktop app closed. The macOS/Linux daemon is a separate download.
+
+## Included from beta.20
 
 - **OrbitalNote Workspaces**: sign in and choose a vault from Settings. Connect a different local folder for each vault.
 - Create a vault, manage billing, or open the [encrypted browser editor](https://sync.orbitalnote.org/workspaces/). Keep your recovery key in a password manager. To join as an editor, accept the owner’s invitation in the browser and paste the private link into the app.
@@ -171,9 +178,8 @@ This is a prerelease of OrbitalNote 1.0.
 ## Availability
 
 Native downloads cover macOS (Apple Silicon and Intel), Windows x64, Linux x64,
-and Android ARM64. macOS builds remain unsigned/not notarized. iPhone and iPad
-installation builds are not included. OrbitalNote Workspaces is an optional paid
-preview; attachment sync and history cleanup are not included yet.
+and Android ARM64. macOS builds are ad-hoc signed and not notarized. iPhone and
+iPad installation builds are not included.
 
 ## Earlier preview improvements
 
@@ -310,5 +316,6 @@ Physical-device linked-folder and third-party-provider checks remain pending.
 
 The app works offline without an account. [OrbitalNote Workspaces](https://sync.orbitalnote.org/workspaces/)
 costs US$5/month for each hosted Org vault you own, including 1 GB per vault,
-browser editing, extra devices and invited collaborators. Attachments and history
-cleanup are not yet available. Mobile sync runs while foregrounded.
+browser editing, extra devices and invited collaborators. Owners can manage
+retained revisions in **Storage & history**. Attachments stay local. Mobile sync
+runs while foregrounded.

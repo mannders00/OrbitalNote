@@ -184,7 +184,13 @@ const narrowLayout = matchMedia('(max-width: 640px), (pointer: coarse) and (orie
 // Keep pinch gestures from magnifying the application chrome in mobile WebKit.
 document.addEventListener('gesturestart', e => { if (navigator.maxTouchPoints > 0) e.preventDefault(); }, { passive: false });
 document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
-const macWindow = native && /Mac/.test(navigator.platform) && !navigator.maxTouchPoints;
+const macPlatform = /Mac/.test(navigator.platform);
+// iPadOS can report a desktop Mac platform and user agent.
+const mobile = window.OrbitalNoteAndroid || /Android|iPhone|iPad|iPod/.test(navigator.userAgent)
+  || (macPlatform && (navigator.maxTouchPoints || matchMedia('(pointer: coarse)').matches));
+const nativeDesktop = native && !mobile;
+const macWindow = nativeDesktop && macPlatform;
+document.documentElement.classList.toggle('native-desktop', nativeDesktop);
 document.documentElement.dataset.macWindow = String(macWindow);
 if (macWindow) {
   const dragBar = document.createElement('div');

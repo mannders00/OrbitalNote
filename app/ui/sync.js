@@ -5,7 +5,9 @@ export function setupSyncSettings(settings) {
   const controls = find('sync-controls');
   if (!native) {
     controls.hidden = true;
-    find('sync-status').textContent = document.body.dataset.cloudStatus ? 'Encrypted web session. Manage billing, members and devices from Workspaces.' : 'OrbitalNote Workspaces is available in the native app.';
+    find('sync-status').textContent = document.body.dataset.cloudStatus
+      ? 'Encrypted web session. Manage billing, members and devices in OrbitalNote Workspaces.'
+      : 'Manage folder sync in the native app or with orbitalnote-daemon on the computer that stores your notes.';
     return;
   }
   find('sync-provider').replaceChildren(

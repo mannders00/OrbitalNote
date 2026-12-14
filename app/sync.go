@@ -15,7 +15,7 @@ import (
 )
 
 const hostedSyncURL = "https://sync.orbitalnote.org"
-const workspacesURL = hostedSyncURL + "/workspaces"
+const workspacesURL = syncclient.WorkspacesURL
 
 // Credentials always travel to their saved origin, never a newly selected server.
 func savedSyncAPI(credentials syncCredentials) (*syncclient.API, error) {
@@ -46,11 +46,7 @@ type syncStatus struct {
 	Used        int64  `json:"used"`
 	Quota       int64  `json:"quota"`
 }
-type syncLogin struct {
-	Token string `json:"token"`
-	Code  string `json:"code"`
-	URL   string `json:"url"`
-}
+type syncLogin = syncclient.DeviceLogin
 type syncManager struct {
 	mu          sync.Mutex
 	statusMu    sync.Mutex
@@ -343,14 +339,11 @@ func (h *Host) SyncStartServer(origin string) (syncLogin, error) {
 	if err != nil {
 		return syncLogin{}, err
 	}
-	var login syncLogin
-	if err = api.Request(m.ctx, "POST", "/api/device/start", map[string]string{"label": "OrbitalNote on " + runtime.GOOS}, &login); err != nil {
+	login, err := api.StartDevice(m.ctx, "OrbitalNote on "+runtime.GOOS)
+	if err != nil {
 		return login, err
 	}
-	api.Token = login.Token
 	m.pending = api
-	// Do not expose the device bearer credential through the frontend bridge.
-	login.Token = ""
 	return login, nil
 }
 func (h *Host) SyncFinish() error {
@@ -363,13 +356,8 @@ func (h *Host) SyncFinish() error {
 	if m.pending == nil {
 		return errors.New("start sign-in first")
 	}
-	var result struct {
-		Approved               bool   `json:"approved"`
-		WorkspaceID            string `json:"workspace_id"`
-		Workspace, Envelope    string
-		Initialized, Confirmed bool
-	}
-	if err := m.pending.Request(m.ctx, "POST", "/api/device/poll", map[string]string{"token": m.pending.Token}, &result); err != nil {
+	result, err := m.pending.PollDevice(m.ctx)
+	if err != nil {
 		return err
 	}
 	if !result.Approved {

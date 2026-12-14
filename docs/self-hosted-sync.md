@@ -1,29 +1,70 @@
-# Self-hosted OrbitalNote Workspaces
+# Self-hosting and background sync
+
+Choose a setup by where you want the files to live:
+
+| Goal | What to run |
+| --- | --- |
+| Use a browser on this computer | `./orbitalnote-daemon ~/Notes` opens the local editor. |
+| Reach notes from a phone while the laptop sleeps | [Serve a folder on an always-on Pi](#connect-to-a-trusted-folder-on-a-pi). The Pi stores ordinary files. |
+| Edit an offline copy in Emacs | [Run `-sync` on the laptop](#sync-without-the-desktop-app). The server can be your Pi or OrbitalNote Workspaces. |
+| Use a browser without running a server | [Open an encrypted hosted vault](https://orbitalnote.org/docs/sync.html#browser). |
+| Connect to your existing `orbitalnote-sync` server | [Original encrypted server](#original-encrypted-server). |
+
+`orbitalnote-daemon` is a separate macOS/Linux preview, outside the native
+app downloads and the older encrypted-only server release. See the
+[daemon guide](https://orbitalnote.org/docs/daemon.html#prepare) for availability.
+Instructions below assume the executable is in your current directory.
 
 ## Connect to a trusted folder on a Pi
 
-Use one `orbitalnote-daemon` for the browser editor and native folder sync.
-The folder daemon is a separate package from the native client. The full
-checkout includes `server/daemon/build-browser-daemon.sh` and a detailed
-guide in `server/daemon/folder.md`.
+One process serves the browser editor and handles folder sync. The server can
+read your files. Start with WireGuard already configured on the Pi and devices.
 
 1. On the Pi, run `./orbitalnote-daemon -addr 10.7.0.1:9241 ~/Notes` with
    **your Pi's WireGuard IP**. The host stores ordinary Org files. Restrict
    access to trusted peers: anyone who can reach this listener can edit.
-2. Open that URL in a browser, or open a local folder in the app and choose
+2. On your phone, open `http://10.7.0.1:9241/` to edit the Pi's files directly.
+   For an offline copy, open a local folder in the app and choose
    **Settings → OrbitalNote Workspaces → Trusted folder daemon**. Enter the
    full address, e.g. `http://10.7.0.1:9241`, and choose **Connect folder**.
-3. For named members, start with `-require-auth`. Redeem the owner's invitation
-   at `/access`, save the personal key, and create viewer or editor invitations
-   there. Enter your own key when the app requests it.
+3. For named members, add `-require-auth` before `-addr` on every start.
+   Redeem the owner's invitation at `/access`, save the personal key, and
+   create viewer or editor invitations there. Enter your own key when prompted.
 
-Each device can edit its own files offline. When the app reconnects, check
-for files named `… (sync conflict …).org` before deleting either version.
-Keep a separate backup of the folder and daemon state.
+See the packaged `folder.md` for HTTPS, systemd, Git history and backups.
+The full checkout builds a Pi package with `bash server/daemon/build-browser-daemon.sh`.
+
+## Sync without the desktop app
+
+Back up the local folder and use one sync program per folder. If you want
+only the server's current notes, create an empty folder before connecting.
+On the computer where you edit, use the Pi's URL:
+
+```sh
+./orbitalnote-daemon -sync http://10.7.0.1:9241 ~/Notes
+```
+
+For [OrbitalNote Workspaces](https://orbitalnote.org/docs/sync.html) instead,
+open the activated vault in your browser first and confirm the recovery key.
+Then run `./orbitalnote-daemon -sync hosted ~/Notes` and follow the terminal
+prompts. Owners enter the recovery key locally; invited editors use their
+accepted invitation link. Hosted storage receives encrypted paths and contents.
+
+Save an Org note in Emacs, then edit it in the browser from your phone.
+Use `M-x auto-revert-mode` to reload disk changes in a clean Emacs buffer.
+Only saved changes travel, including deletions. Compare any
+`… (sync conflict …).org` files before deleting either version.
+
+Leave the command running. The local browser editor is optional. After pairing,
+restart with the same command, folder, and user account. Use `-sync-login`
+before `-sync` to renew access. See [start at login](https://orbitalnote.org/docs/daemon.html#background)
+for Linux and macOS examples.
 
 ## Original encrypted server
 
 The following instructions describe the earlier encrypted-only release.
+It uses its own accounts and storage. It cannot serve the folder editor or
+act as a `-sync` folder URL.
 
 The encrypted daemon is a separate source-available product under the Sustainable Use
 License 1.0. The native client remains GPL-3.0-only. The products communicate over
@@ -31,7 +72,7 @@ HTTP; neither export includes the other's implementation or license.
 
 Daemon repository: https://github.com/mannders00/orbitalnote-sync
 
-## Compatible public builds
+### Compatible public builds
 
 Download **both** components for self-hosting:
 
@@ -48,7 +89,7 @@ published daemon binary before making client downloads available.
 For daemon installation, invitation setup, HTTPS, and backups, follow the
 [daemon README](https://github.com/mannders00/orbitalnote-sync#quick-start).
 
-## Connect the client
+### Connect the client
 
 Open **Settings → OrbitalNote Workspaces**, choose **Self-hosted encrypted server**, and enter the
 HTTPS origin of your daemon, for example `https://sync.example.com`. Register on
@@ -61,7 +102,7 @@ their server origin and are only sent there. Disconnect before changing servers.
 Disconnecting keeps local files. Server-side history and accounts do not migrate
 when switching services. HTTP is allowed only for localhost development.
 
-## Maintainer workflow
+## Maintainer workflow for the original server
 
 The internal source of truth is `server/`. The legacy daemon uses `-tags daemon`;
 the original preview uses the default build. The new per-vault service uses

@@ -44,8 +44,13 @@ static void alignWindowControls(NSWindow *window, CGFloat height) {
     NSRect group = NSUnionRect(NSUnionRect(close.frame, minimize.frame), zoom.frame);
     NSRect content = [bar convertRect:window.contentView.bounds fromView:window.contentView];
     CGFloat centerY = bar.isFlipped ? NSMinY(content) + height / 2 : NSMaxY(content) - height / 2;
-    CGFloat dx = round(NSMinX(content) + 43 - NSMidX(group));
-    CGFloat dy = round(centerY - NSMidY(group));
+    // Snap the target, not the delta. Rounding a half-point delta on each
+    // window update alternates between +1 and -1 for odd title-bar heights.
+    NSPoint target = [bar convertPointToBacking:NSMakePoint(
+        NSMinX(content) + 43 - NSWidth(group) / 2, centerY - NSHeight(group) / 2)];
+    target = [bar convertPointFromBacking:NSMakePoint(round(target.x), round(target.y))];
+    CGFloat dx = target.x - NSMinX(group);
+    CGFloat dy = target.y - NSMinY(group);
     if (dx == 0 && dy == 0) return;
     for (NSButton *button in @[close, minimize, zoom]) {
         NSPoint origin = button.frame.origin;

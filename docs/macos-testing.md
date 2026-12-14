@@ -21,6 +21,11 @@ reload, preview, calendar/agenda updates, task checkboxes, source-preserving
 editing, tab splits, native zoom and quit with pending saves. Test key repeat
 and text prompts in the native app, not only a browser.
 
+With **Merge tabs with title bar** both on and off, move the pointer, switch
+tabs, and scroll a long note. Repeat at a non-default zoom. The traffic lights
+should stay still between layout changes, and their hover and click targets
+should line up with the visible buttons.
+
 The app remembers its last folder in the macOS user configuration directory
 under `OrbitalNote/preferences.json`. Notes always remain in your chosen folder.
 The bundle identifier is `net.masoftware.orbitalnote`.

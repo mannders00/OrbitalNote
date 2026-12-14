@@ -7,7 +7,7 @@ Notes, tasks, and a visual calendar, built on your own `.org` files.
 Open your existing Org folder or start fresh. No Emacs required.
 
 Work offline without an account. Add **OrbitalNote Workspaces** for encrypted
-sync, browser editing, and sharing.
+sync, browser editing, and sharing, or host a folder on your own server.
 
 **Still in preview, with working native apps.** Notes, editing, calendar,
 agenda, and encrypted sync are available now. macOS ↔ Android sync has been
@@ -27,8 +27,12 @@ tested on real devices.
 | Try the app | [Download for your device](https://orbitalnote.org/#download) · [Installation guide](https://orbitalnote.org/docs/installation.html) |
 | Make your first notebook | [First-use walkthrough](https://orbitalnote.org/docs/getting-started.html) · [Org essentials](https://orbitalnote.org/docs/org-basics.html) |
 | Bring existing Org files | [Workspaces and file ownership](https://orbitalnote.org/docs/workspaces.html) |
-| Connect another device | [OrbitalNote Workspaces setup](https://orbitalnote.org/docs/sync.html) |
-| Ask a question or report a problem | [Troubleshooting](https://orbitalnote.org/docs/troubleshooting.html) · [Discussions](https://github.com/mannders00/OrbitalNote/discussions) · [Bug reports](https://github.com/mannders00/OrbitalNote/issues/new?template=bug.yml) |
+| Connect another device | [OrbitalNote Workspaces setup](https://orbitalnote.org/docs/sync.html) · [Multiple vaults](https://orbitalnote.org/docs/sync.html#multiple) |
+| Use just a browser | [Open a hosted vault](https://orbitalnote.org/docs/sync.html#browser) · [Run a local editor](https://orbitalnote.org/docs/self-hosting.html#local) |
+| Keep using Emacs | [Background sync and start at login](https://orbitalnote.org/docs/daemon.html) |
+| Host a folder on a Raspberry Pi | [WireGuard and browser access](docs/self-hosted-sync.md) |
+| Share notes | [Invite an editor or viewer](https://orbitalnote.org/docs/sync.html#sharing) · [Publish a read-only copy](https://orbitalnote.org/docs/sync.html#public-links) |
+| Ask a question or report a problem | [Email Matt](mailto:matt@masoftware.net) · [Troubleshooting](https://orbitalnote.org/docs/troubleshooting.html) · [Discussions](https://github.com/mannders00/OrbitalNote/discussions) · [Bug reports](https://github.com/mannders00/OrbitalNote/issues/new?template=bug.yml) |
 | Explore or contribute to the code | [Building and technical details](#building-and-technical-details) · [Contributing](CONTRIBUTING.md) · [Roadmap](docs/roadmap.md) |
 
 ## Download and try it
@@ -112,8 +116,16 @@ Plan something at your desk, walk away,
 open OrbitalNote on your phone later, and check it off. Come back to your desktop
 and the note reflects what you did.
 
-**OrbitalNote Workspaces** groups each hosted Org vault, its browser editor,
-members and subscription under one account. You can own several vaults.
+### OrbitalNote Workspaces
+
+Keep a journal private and share a project with friends. Each vault has its own
+recovery key, members, history, and subscription. You can own several vaults.
+
+[Create a free draft](https://sync.orbitalnote.org/workspaces/) and follow the
+instructions under **Billing** to activate hosted sync. If asked to contact an
+administrator, email [matt@masoftware.net](mailto:matt@masoftware.net) your
+workspace ID. If someone invited you, open their private link with the invited
+account instead.
 
 - **US$5/month per hosted vault you own**, each with 1 GB including encrypted history.
 - Extra devices and invited editors and viewers are included. Manage or cancel
@@ -123,24 +135,42 @@ members and subscription under one account. You can own several vaults.
 - Use **Storage & history** in the hosted dashboard to preview and remove
   previous versions while keeping the newest 10 or just the latest per file.
 
-Open one local folder per vault. In **Settings → OrbitalNote Workspaces**,
+**Browser only:** choose **Open in browser** on the dashboard, save and confirm
+the recovery key on first use, and wait for **Synced** before closing the tab.
+Your other computers can be off.
+
+**Native apps:** open one local folder per vault. In **Settings → OrbitalNote Workspaces**,
 choose **Sign in and choose a vault**, check the code, and approve the device.
 Create your encryption key on the first device and store it in a password
-manager. Use it to connect other devices. The native apps sync while open;
-Android catches up when reopened.
+manager. Invited editors use their own invitation link. The native apps sync the
+open workspace; Android catches up when reopened.
 
-**On a Raspberry Pi**, run one `orbitalnote-daemon` for both the browser editor
-and native sync to an ordinary folder. Build a 64-bit Pi package with
-`bash server/daemon/build-browser-daemon.sh`. On the Pi, for example:
+### Keep using Emacs or another editor
+
+The separate macOS/Linux `orbitalnote-daemon` preview watches an existing folder
+and syncs saved Org files in both directions. The desktop app can stay closed.
+Choose **one** command on the computer where you write:
 
 ```sh
-./orbitalnote-daemon -addr 10.7.0.1:9241 ~/Notes
+# An activated OrbitalNote Workspaces vault with a confirmed recovery key
+./orbitalnote-daemon -sync hosted ~/Notes
+
+# Or your own server over WireGuard
+./orbitalnote-daemon -sync http://10.7.0.1:9241 ~/Notes
 ```
 
-Use the Pi's own WireGuard address. Open that origin in a browser, then choose
-**Trusted folder daemon** in updated native apps. See the [Pi connection guide](docs/self-hosted-sync.md)
-for pairing and conflicts. The daemon and its packaging script are separate
-from the public native client.
+The local browser editor stays available without opening a window. After the
+first connection you can restart offline. Use only one sync program per folder.
+See [background sync](https://orbitalnote.org/docs/daemon.html) for pairing,
+conflicts and starting at login. The daemon is packaged separately from native releases.
+
+### Host an ordinary folder on a Pi
+
+Run `./orbitalnote-daemon -addr 10.7.0.1:9241 ~/Notes` on the Pi, using its
+own WireGuard address. Anyone who can reach that listener can edit. Restrict it
+to trusted peers or add `-require-auth` for personal keys. The Pi can read the files.
+On a phone, open the URL in a browser, or connect the Android app to the
+**Trusted folder daemon** for offline access. See the [Pi guide](docs/self-hosted-sync.md).
 
 [**OrbitalNote Workspaces**](https://sync.orbitalnote.org/workspaces/)
 · [Setup guide](https://orbitalnote.org/docs/sync.html)
@@ -351,8 +381,9 @@ editing or reading mode. Folding changes only the view, never the Org source.
   resolve relative file paths, not Org ID links. Link targets are not rewritten
   automatically when files move. External renames do not automatically retarget
   an already-open tab; its buffer is retained for explicit resolution.
-- No durable crash-recovery journal or version-history UI yet. The frontend checks
-  index version once per second; large-workspace performance has not been profiled.
+- The native editor has no durable journal for unsaved buffers. Hosted browser
+  editing has encrypted pending-edit recovery and version history. The native
+  frontend checks index version once per second.
 - Revision rechecks cannot provide atomic compare-and-swap against uncooperative
   external processes on a normal filesystem. There remains a small check/rename
   race. File-provider/mobile atomicity needs separate implementation and tests.

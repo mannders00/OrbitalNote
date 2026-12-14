@@ -56,9 +56,10 @@ consumer iOS downloads. Real-device iOS sync remains to be validated.
 
 The platform picker resolves actual assets from GitHub releases, including
 prereleases; it never sends customers to the GitHub Assets list. If GitHub's API
-is unavailable, verified pinned desktop downloads remain available, explicitly
-labelled as older builds without multi-vault sync. Android is only offered once a matching
-signed release asset exists. iOS currently explains its availability status.
+is unavailable or stale, verified pinned desktop and signed Android downloads
+with multi-workspace sync remain available. Update the pinned version and
+GitHub publication timestamp together in `web/site.js` after checking all five
+artifacts. iOS currently explains its availability status.
 
 Publish the new client release before promoting OrbitalNote Workspaces subscriptions.
 Deploy `web/` via the normal Gitea pull workflow. The Caddy CSP needs

@@ -285,13 +285,14 @@ kbd { font-family: inherit; font-size: 11px; color: var(--faint); }
   flex-shrink: 0;
   gap: 7px;
   width: var(--rail-width);
-  padding: 0 0 10px;
+  padding: 6px 0 10px;
   background: var(--ribbon);
 }
 #ribbon .icon-button { width: 32px; height: 32px; }
-#ribbon::before {
+:where(.native-desktop) #ribbon { --ribbon-inset: var(--top-tab-height, 32px); padding-top: 0; }
+:where(.native-desktop) #ribbon::before {
   content: '';
-  flex: 0 0 var(--top-tab-height, 32px);
+  flex: 0 0 var(--ribbon-inset);
   align-self: stretch;
   box-sizing: border-box;
   background: var(--side);
@@ -300,7 +301,7 @@ kbd { font-family: inherit; font-size: 11px; color: var(--faint); }
 #ribbon::after {
   content: '';
   position: absolute;
-  top: var(--top-tab-height, 32px);
+  top: var(--ribbon-inset, 0px);
   right: 0;
   bottom: 0;
   border-right: 1px solid var(--border);

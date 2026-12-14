@@ -14,6 +14,8 @@ import (
 	"time"
 )
 
+const WorkspacesURL = "https://sync.orbitalnote.org/workspaces"
+
 type API struct {
 	URL, Token string
 	HTTP       *http.Client
@@ -53,6 +55,41 @@ func newAPI(origin, token string, folder bool) (*API, error) {
 func (a *API) Request(ctx context.Context, method, path string, input, output any) error {
 	return a.request(ctx, method, path, input, output, MaxCipher)
 }
+
+type DeviceLogin struct {
+	Code string `json:"code"`
+	URL  string `json:"url"`
+}
+
+type DeviceApproval struct {
+	Approved               bool
+	WorkspaceID            string `json:"workspace_id"`
+	Workspace, Envelope    string
+	Initialized, Confirmed bool
+}
+
+// Keep the device bearer on the API, never in the UI or terminal response.
+func (a *API) StartDevice(ctx context.Context, label string) (DeviceLogin, error) {
+	var login struct {
+		DeviceLogin
+		Token string
+	}
+	if err := a.Request(ctx, "POST", "/api/device/start", map[string]string{"label": label}, &login); err != nil {
+		return DeviceLogin{}, err
+	}
+	if login.Token == "" || login.Code == "" || login.URL == "" {
+		return DeviceLogin{}, errors.New("invalid device login response")
+	}
+	a.Token = login.Token
+	return login.DeviceLogin, nil
+}
+
+func (a *API) PollDevice(ctx context.Context) (DeviceApproval, error) {
+	var result DeviceApproval
+	err := a.Request(ctx, "POST", "/api/device/poll", map[string]string{"token": a.Token}, &result)
+	return result, err
+}
+
 func (a *API) request(ctx context.Context, method, path string, input, output any, limit int64) error {
 	var body io.Reader
 	if input != nil {

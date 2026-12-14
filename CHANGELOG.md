@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0-beta.21 — 2026-12-13
+
+- Keep macOS window controls steady during cursor movement, scrolling, and tab changes.
+- Extend the side ribbon to the top on web and tablet layouts. Phones keep bottom navigation.
+- Check device sign-in responses before showing an approval code or opening a browser.
+- Document how to sync an existing Org folder while the desktop app is closed using the separate macOS/Linux daemon.
+
 ## 1.0.0-beta.20 — 2026-12-13
 
 - Connect a different local folder to each OrbitalNote Workspaces vault. Approve a device in your browser, confirm the recovery key, or join with an editor invitation.
